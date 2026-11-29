@@ -32,6 +32,128 @@ async function darDeAlta(almacen: Almacen, nombre: string): Promise<string> {
   return respuesta.json<{ id: string }>().id;
 }
 
+async function ocupar(almacen: Almacen, equipoId: string, estado: "reservado" | "prestado", persona: string, devolucion: string) {
+  await almacen.guardar(OCUPACIONES, equipoId, { equipoId, persona, devolucion, estado, prestamoId: `p-${equipoId}` });
+}
+
+const SOLO_IT = { error: "Solo IT puede hacer esto." };
+
+describe("operaciones «Solo IT»", () => {
+  it("una empleada recibe 403 al entregar un equipo reservado, que sigue reservado", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    await ocupar(almacen, id, "reservado", "lucia.gomez@empresa.com", "2099-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: "Bearer token-lucia" } });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual(SOLO_IT);
+    expect((await almacen.obtener<{ estado: string }>(OCUPACIONES, id))?.estado).toBe("reservado");
+    await app.close();
+  });
+
+  it("una empleada recibe 403 al apuntar la devolución de un equipo prestado, que sigue prestado", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Monitor 03");
+    await ocupar(almacen, id, "prestado", "lucia.gomez@empresa.com", "2099-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: { authorization: "Bearer token-lucia" } });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual(SOLO_IT);
+    expect((await almacen.obtener<{ estado: string }>(OCUPACIONES, id))?.estado).toBe("prestado");
+    await app.close();
+  });
+
+  it.each([
+    ["POST", "/api/equipos/e1/prestamo"],
+    ["GET", "/api/prestamos/vencidos"],
+    ["GET", "/api/equipos/e1/historial"],
+  ] as const)("una empleada recibe 403 en %s %s", async (method, url) => {
+    const app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ method, url, headers: { authorization: "Bearer token-lucia" } });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual(SOLO_IT);
+    await app.close();
+  });
+
+  it("sin token recibe 401 en las operaciones de IT", async () => {
+    const app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/e1/entrega" });
+    expect(respuesta.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("IT entrega un equipo reservado y queda prestado con la misma persona y devolución", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    await ocupar(almacen, id, "reservado", "lucia.gomez@empresa.com", "2099-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: "Bearer token-it" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "prestado", persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20" });
+    await app.close();
+  });
+
+  it("IT recibe 409 al entregar un equipo que no está reservado y 404 si no existe", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const headers = { authorization: "Bearer token-it" };
+    const noReservado = await app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers });
+    expect(noReservado.statusCode).toBe(409);
+    expect(noReservado.json()).toEqual({ error: "El equipo no está reservado" });
+    const noExiste = await app.inject({ method: "POST", url: "/api/equipos/nada/entrega", headers });
+    expect(noExiste.statusCode).toBe(404);
+    expect(noExiste.json()).toEqual({ error: "No existe el equipo" });
+    await app.close();
+  });
+
+  it("IT apunta la devolución de un equipo prestado y queda disponible", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Monitor 03");
+    await ocupar(almacen, id, "prestado", "marcos.ruiz@empresa.com", "2099-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: { authorization: "Bearer token-it" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Monitor 03", estado: "disponible" });
+    expect(await almacen.obtener(OCUPACIONES, id)).toBeUndefined();
+    await app.close();
+  });
+
+  it("IT recibe 409 al devolver un equipo que no está prestado y 404 si no existe", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Monitor 03");
+    await ocupar(almacen, id, "reservado", "marcos.ruiz@empresa.com", "2099-11-20");
+    const app = await servidor(almacen);
+    const headers = { authorization: "Bearer token-it" };
+    const noPrestado = await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers });
+    expect(noPrestado.statusCode).toBe(409);
+    expect(noPrestado.json()).toEqual({ error: "El equipo no está prestado" });
+    const noExiste = await app.inject({ method: "POST", url: "/api/equipos/nada/devolucion", headers });
+    expect(noExiste.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("IT ve los préstamos vencidos, del más antiguo al más reciente", async () => {
+    const almacen = almacenEnMemoria();
+    const reciente = await darDeAlta(almacen, "Monitor 03");
+    const antiguo = await darDeAlta(almacen, "Portátil 07");
+    const vigente = await darDeAlta(almacen, "Proyector 02");
+    const reservado = await darDeAlta(almacen, "Cámara 01");
+    await ocupar(almacen, reciente, "prestado", "ana.perez@empresa.com", "2020-06-01");
+    await ocupar(almacen, antiguo, "prestado", "marcos.ruiz@empresa.com", "2020-01-01");
+    await ocupar(almacen, vigente, "prestado", "lucia.gomez@empresa.com", "2099-01-01");
+    await ocupar(almacen, reservado, "reservado", "lucia.gomez@empresa.com", "2020-01-01");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: { authorization: "Bearer token-it" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: antiguo, nombre: "Portátil 07", persona: "marcos.ruiz@empresa.com", devolucion: "2020-01-01" },
+      { id: reciente, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2020-06-01" },
+    ]);
+    await app.close();
+  });
+});
+
 describe("GET /api/equipos", () => {
   it("sin token recibe 401 y ningún equipo", async () => {
     const almacen = almacenEnMemoria();
