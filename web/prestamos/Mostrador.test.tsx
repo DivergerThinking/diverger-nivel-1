@@ -69,6 +69,17 @@ describe("pantalla Mostrador de IT", () => {
     });
   });
 
+  it("enseña «El equipo no está reservado» cuando la entrega responde 409", async () => {
+    vi.stubGlobal("fetch", (_ruta: string, opciones: { method: string }) =>
+      Promise.resolve(opciones.method === "POST" ? respuesta({ error: "El equipo no está reservado" }, 409) : respuesta(EQUIPOS)),
+    );
+    render(<Mostrador sesion={SESION} />);
+    fireEvent.click(await screen.findByText("Entregar"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("El equipo no está reservado");
+    });
+  });
+
   it("enseña el mensaje de la API tal cual si no puede cargar la lista", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<Mostrador sesion={SESION} />);
