@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { Sesion } from "../pantallas.js";
+import { Equipos } from "./Equipos.js";
+import { pantallas } from "./index.js";
+
+const SESION: Sesion = { token: "token-de-lucia", persona: { email: "lucia.gomez@empresa.com", nombre: "Lucía" } };
+
+function respuesta(cuerpo: unknown, status = 200): Response {
+  return new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("pantalla Equipos", () => {
+  it("pide la lista con el token de la sesión y enseña cada equipo con su estado, su persona y su devolución", async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(
+        respuesta([
+          { id: "e1", nombre: "Portátil 07", estado: "disponible" },
+          { id: "e2", nombre: "Proyector 02", estado: "reservado", persona: "marcos.ruiz@empresa.com", devolucion: "2099-11-20" },
+        ]),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("Portátil 07")).toBeTruthy();
+    expect(screen.getByText("disponible")).toBeTruthy();
+    expect(screen.getByText("Proyector 02")).toBeTruthy();
+    expect(screen.getByText("reservado")).toBeTruthy();
+    expect(screen.getByText("marcos.ruiz@empresa.com")).toBeTruthy();
+    expect(screen.getByText("2099-11-20")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-lucia" } });
+  });
+
+  it("enseña que no hay equipos con una lista vacía", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([])));
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("Todavía no hay equipos.")).toBeTruthy();
+  });
+
+  it("enseña el mensaje de la API tal cual y ningún equipo con un 401", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
+    render(<Equipos sesion={SESION} />);
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("Inicia sesión con Google.");
+    });
+    expect(screen.queryByRole("grid")).toBeNull();
+  });
+});
+
+describe("pantallas del contexto prestamos", () => {
+  it("lista la pantalla de equipos para cualquier persona con la sesión iniciada", () => {
+    expect(pantallas.map((p) => p.id)).toEqual(["prestamos-equipos"]);
+    expect(pantallas[0]?.visible).toBeUndefined();
+  });
+});
