@@ -10,6 +10,7 @@ import {
   listarVencidos,
   MENSAJE_SOLO_IT,
   type ResultadoEquipo,
+  solicitarEquipo,
 } from "./prestamos.js";
 
 /** Deja pasar solo a las cuentas de CORREOS_IT; a las demás les responde 403. */
@@ -29,6 +30,12 @@ function responder(reply: FastifyReply, resultado: ResultadoEquipo) {
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
   const opciones = { preHandler: soloIt };
   app.get("/api/equipos", () => listarEquiposConEstado(almacen));
+  app.post<{ Params: { id: string }; Body: { devolucion?: unknown } | null }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    if (!request.persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    const resultado = await solicitarEquipo(almacen, request.params.id, request.persona.email, request.body?.devolucion);
+    if (!resultado.ok) return reply.code(resultado.status).send({ error: resultado.error });
+    return reply.code(201).send(resultado.equipo);
+  });
   app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", opciones, async (request, reply) =>
     responder(reply, await entregarEquipo(almacen, request.params.id)),
   );

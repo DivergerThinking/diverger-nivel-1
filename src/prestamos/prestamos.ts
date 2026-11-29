@@ -1,4 +1,5 @@
 // Lógica interna del contexto: los demás contextos no pueden importar este fichero.
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
 import { listarEquipos as listarEquiposDados, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
@@ -51,10 +52,69 @@ export async function devolverEquipo(almacen: Almacen, id: string): Promise<Resu
   });
 }
 
-/** Hoy como AAAA-MM-DD. */
+/** Hoy en Madrid como AAAA-MM-DD. */
 export function hoy(ahora: Date = new Date()): string {
-  return ahora.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(ahora);
 }
+
+export const PRESTAMOS = "prestamos_prestamos";
+
+export const MENSAJE_NO_DISPONIBLE = "El equipo no está disponible";
+export const MENSAJE_FALTA_DEVOLUCION = "Falta la fecha de devolución";
+export const MENSAJE_DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
+export const MENSAJE_DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
+
+/** Un préstamo del historial como se guarda. */
+export interface Prestamo {
+  equipoId: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  creado: string;
+}
+
+export type ResultadoSolicitud = { ok: true; equipo: Equipo } | { ok: false; status: 400 | 404 | 409; error: string };
+
+/** Si el texto es una fecha AAAA-MM-DD que existe. */
+function esFechaReal(texto: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
+  const fecha = new Date(`${texto}T00:00:00Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === texto;
+}
+
+/** Reserva un equipo disponible a nombre de la persona, hasta la fecha de devolución; `ahora` es el reloj. */
+export async function solicitarEquipo(
+  almacen: Almacen,
+  id: string,
+  persona: string,
+  devolucion: unknown,
+  ahora: Date = new Date(),
+): Promise<ResultadoSolicitud> {
+  const existente = await obtenerEquipo(almacen, id);
+  if (!existente) return { ok: false, status: 404, error: MENSAJE_NO_EXISTE };
+  if (devolucion === undefined || devolucion === null || devolucion === "") {
+    return { ok: false, status: 400, error: MENSAJE_FALTA_DEVOLUCION };
+  }
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+    return { ok: false, status: 400, error: MENSAJE_DEVOLUCION_NO_VALIDA };
+  }
+  if (devolucion < hoy(ahora)) return { ok: false, status: 400, error: MENSAJE_DEVOLUCION_PASADA };
+  return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
+    const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, id);
+    if (ocupacion) return { ok: false, status: 409, error: MENSAJE_NO_DISPONIBLE };
+    const prestamoId = randomUUID();
+    tx.guardar(OCUPACIONES, id, { equipoId: id, persona, devolucion, estado: "reservado", prestamoId } satisfies Ocupacion);
+    tx.guardar(PRESTAMOS, prestamoId, {
+      equipoId: id,
+      persona,
+      devolucion,
+      estado: "reservado",
+      creado: ahora.toISOString(),
+    } satisfies Prestamo);
+    return { ok: true, equipo: { id, nombre: existente.nombre, estado: "reservado", persona, devolucion } };
+  });
+}
+
 
 /** Los equipos prestados con la devolución anterior a hoy, del más antiguo al más reciente. */
 export async function listarVencidos(almacen: Almacen, fecha: string = hoy()): Promise<PrestamoVencido[]> {

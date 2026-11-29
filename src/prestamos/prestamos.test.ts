@@ -3,7 +3,7 @@ import { crearServidor } from "../../app/server.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { rutas } from "./index.js";
-import { OCUPACIONES } from "./prestamos.js";
+import { hoy, OCUPACIONES, PRESTAMOS, solicitarEquipo } from "./prestamos.js";
 
 const PERSONAS: Record<string, { email: string; nombre: string }> = {
   "token-it": { email: "it@empresa.com", nombre: "IT" },
@@ -151,6 +151,121 @@ describe("operaciones «Solo IT»", () => {
       { id: reciente, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2020-06-01" },
     ]);
     await app.close();
+  });
+});
+
+describe("POST /api/equipos/{id}/solicitud", () => {
+  const lucia = { authorization: "Bearer token-lucia" };
+
+  it("reserva un equipo disponible a nombre del token y guarda la ocupación y el préstamo", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: lucia, payload: { devolucion: "2099-11-20" } });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "reservado", persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20" });
+    const ocupacion = await almacen.obtener<{ estado: string; persona: string; prestamoId: string }>(OCUPACIONES, id);
+    expect(ocupacion).toMatchObject({ estado: "reservado", persona: "lucia.gomez@empresa.com" });
+    const prestamos = await almacen.listar<{ equipoId: string; estado: string }>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: id, estado: "reservado", devolucion: "2099-11-20" });
+    const lista = await app.inject({ url: "/api/equipos", headers: lucia });
+    expect(lista.json()).toEqual([{ id, nombre: "Portátil 07", estado: "reservado", persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20" }]);
+    await app.close();
+  });
+
+  it("la persona es la del token aunque la petición lleve otra", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/solicitud`,
+      headers: lucia,
+      payload: { devolucion: "2099-11-20", persona: "otra@empresa.com" },
+    });
+    expect(respuesta.json<{ persona: string }>().persona).toBe("lucia.gomez@empresa.com");
+    await app.close();
+  });
+
+  it.each([
+    ["reservado", "Proyector 02", "marcos.ruiz@empresa.com"],
+    ["prestado", "Monitor 03", "ana.perez@empresa.com"],
+  ] as const)("recibe 409 si el equipo está %s y no cambia nada", async (estado, nombre, persona) => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, nombre);
+    await ocupar(almacen, id, estado, persona, "2099-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: lucia, payload: { devolucion: "2099-12-01" } });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.obtener(OCUPACIONES, id)).toMatchObject({ estado, persona, devolucion: "2099-11-20" });
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(0);
+    await app.close();
+  });
+
+  it("recibe 404 si el equipo no existe y no crea ninguna reserva", async () => {
+    const almacen = almacenEnMemoria();
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/no-existe/solicitud", headers: lucia, payload: { devolucion: "2099-11-20" } });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+    expect(await almacen.listar(OCUPACIONES)).toHaveLength(0);
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(0);
+    await app.close();
+  });
+
+  it("sin token recibe 401", async () => {
+    const app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/e1/solicitud", payload: { devolucion: "2099-11-20" } });
+    expect(respuesta.statusCode).toBe(401);
+    await app.close();
+  });
+
+  it.each([
+    ["sin cuerpo", undefined, "Falta la fecha de devolución"],
+    ["sin fecha", {}, "Falta la fecha de devolución"],
+    ["con la fecha vacía", { devolucion: "" }, "Falta la fecha de devolución"],
+    ["con otro formato", { devolucion: "20/11/2099" }, "La fecha de devolución no es válida"],
+    ["con una fecha que no existe", { devolucion: "2099-02-30" }, "La fecha de devolución no es válida"],
+    ["con un número", { devolucion: 20991120 }, "La fecha de devolución no es válida"],
+    ["con una fecha pasada", { devolucion: "2020-11-20" }, "La fecha de devolución ya ha pasado"],
+  ])("recibe 400 %s y el equipo sigue disponible", async (_caso, payload, mensaje) => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: lucia, ...(payload ? { payload } : {}) });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: mensaje });
+    expect(await almacen.listar(OCUPACIONES)).toHaveLength(0);
+    await app.close();
+  });
+
+  it("de dos peticiones a la vez sobre el mismo equipo una sale bien y la otra recibe 409", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const pedir = () => app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: lucia, payload: { devolucion: "2099-11-20" } });
+    const estados = (await Promise.all([pedir(), pedir()])).map((r) => r.statusCode).sort();
+    expect(estados).toEqual([201, 409]);
+    await app.close();
+  });
+});
+
+describe("solicitarEquipo con el reloj fijado", () => {
+  it("acepta la fecha de hoy en Madrid y rechaza la de ayer", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    // 23:30 UTC del 9 de junio es ya el 10 en Madrid (UTC+2).
+    const ahora = new Date("2099-06-09T23:30:00Z");
+    expect(hoy(ahora)).toBe("2099-06-10");
+    expect(await solicitarEquipo(almacen, id, "lucia.gomez@empresa.com", "2099-06-09", ahora)).toEqual({
+      ok: false,
+      status: 400,
+      error: "La fecha de devolución ya ha pasado",
+    });
+    const hoyMismo = await solicitarEquipo(almacen, id, "lucia.gomez@empresa.com", "2099-06-10", ahora);
+    expect(hoyMismo.ok).toBe(true);
   });
 });
 
