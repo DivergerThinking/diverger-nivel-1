@@ -80,6 +80,51 @@ describe("pantalla Mostrador de IT", () => {
     });
   });
 
+  it("presta un equipo disponible con la persona y la devolución, con el token de la sesión", async () => {
+    const DISPONIBLE = { id: "e3", nombre: "Monitor 03", estado: "disponible" };
+    const fetch = vi.fn((_ruta: string, opciones: { method: string }) =>
+      Promise.resolve(
+        opciones.method === "POST"
+          ? respuesta({ ...DISPONIBLE, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, 201)
+          : respuesta([DISPONIBLE]),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SESION} />);
+    await screen.findByText("Monitor 03");
+    fireEvent.change(screen.getByLabelText("Persona del préstamo"), { target: { value: "ana.perez@empresa.com" } });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución del préstamo"), { target: { value: "2099-11-20" } });
+    fireEvent.click(screen.getByText("Prestar"));
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith("/api/equipos/e3/prestamo", {
+        method: "POST",
+        headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+        body: JSON.stringify({ persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }),
+      });
+    });
+    await waitFor(() => {
+      expect(fetch.mock.calls.filter(([ruta]) => ruta === "/api/equipos").length).toBe(2);
+    });
+  });
+
+  it.each([
+    ["Faltan la persona o la fecha de devolución", 400],
+    ["La fecha de devolución no es válida", 400],
+    ["El equipo no está disponible", 409],
+    ["No existe el equipo", 404],
+  ])("enseña «%s» cuando prestar responde %i", async (mensaje, status) => {
+    vi.stubGlobal("fetch", (_ruta: string, opciones: { method: string }) =>
+      Promise.resolve(
+        opciones.method === "POST" ? respuesta({ error: mensaje }, status) : respuesta([{ id: "e3", nombre: "Monitor 03", estado: "disponible" }]),
+      ),
+    );
+    render(<Mostrador sesion={SESION} />);
+    fireEvent.click(await screen.findByText("Prestar"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(mensaje);
+    });
+  });
+
   it("enseña el mensaje de la API tal cual si no puede cargar la lista", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<Mostrador sesion={SESION} />);

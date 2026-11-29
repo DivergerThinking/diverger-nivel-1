@@ -9,6 +9,7 @@ import {
   listarEquiposConEstado,
   listarVencidos,
   MENSAJE_SOLO_IT,
+  prestarEquipo,
   type ResultadoEquipo,
   solicitarEquipo,
 } from "./prestamos.js";
@@ -44,7 +45,15 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   );
   app.get("/api/prestamos/vencidos", opciones, () => listarVencidos(almacen));
   // Solo IT, pero su lógica es de otras historias: hasta entonces la cuenta de un empleado ya recibe 403.
-  app.post("/api/equipos/:id/prestamo", opciones, (_request, reply) => reply.code(501).send(SIN_HACER));
+  app.post<{ Params: { id: string }; Body: { persona?: unknown; devolucion?: unknown } | null }>(
+    "/api/equipos/:id/prestamo",
+    opciones,
+    async (request, reply) => {
+      const resultado = await prestarEquipo(almacen, request.params.id, request.body?.persona, request.body?.devolucion);
+      if (!resultado.ok) return reply.code(resultado.status).send({ error: resultado.error });
+      return reply.code(201).send(resultado.equipo);
+    },
+  );
   app.get("/api/equipos/:id/historial", opciones, (_request, reply) => reply.code(501).send(SIN_HACER));
   return Promise.resolve();
 };

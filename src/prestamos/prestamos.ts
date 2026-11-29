@@ -114,7 +114,41 @@ export async function solicitarEquipo(
     return { ok: true, equipo: { id, nombre: existente.nombre, estado: "reservado", persona, devolucion } };
   });
 }
+export const MENSAJE_FALTAN_DATOS = "Faltan la persona o la fecha de devolución";
 
+function falta(valor: unknown): boolean {
+  return valor === undefined || valor === null || valor === "";
+}
+
+/** Presta en el mostrador un equipo disponible: queda prestado a la persona, aunque la devolución ya haya pasado. */
+export async function prestarEquipo(
+  almacen: Almacen,
+  id: string,
+  persona: unknown,
+  devolucion: unknown,
+  ahora: Date = new Date(),
+): Promise<ResultadoSolicitud> {
+  const existente = await obtenerEquipo(almacen, id);
+  if (!existente) return { ok: false, status: 404, error: MENSAJE_NO_EXISTE };
+  if (falta(persona) || falta(devolucion)) return { ok: false, status: 400, error: MENSAJE_FALTAN_DATOS };
+  if (typeof persona !== "string" || typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+    return { ok: false, status: 400, error: MENSAJE_DEVOLUCION_NO_VALIDA };
+  }
+  return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
+    const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, id);
+    if (ocupacion) return { ok: false, status: 409, error: MENSAJE_NO_DISPONIBLE };
+    const prestamoId = randomUUID();
+    tx.guardar(OCUPACIONES, id, { equipoId: id, persona, devolucion, estado: "prestado", prestamoId } satisfies Ocupacion);
+    tx.guardar(PRESTAMOS, prestamoId, {
+      equipoId: id,
+      persona,
+      devolucion,
+      estado: "prestado",
+      creado: ahora.toISOString(),
+    } satisfies Prestamo);
+    return { ok: true, equipo: { id, nombre: existente.nombre, estado: "prestado", persona, devolucion } };
+  });
+}
 
 /** Los equipos prestados con la devolución anterior a hoy, del más antiguo al más reciente. */
 export async function listarVencidos(almacen: Almacen, fecha: string = hoy()): Promise<PrestamoVencido[]> {
