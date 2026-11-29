@@ -106,10 +106,11 @@ describe("pantalla Equipos: pedir un equipo", () => {
 });
 
 describe("pantallas del contexto prestamos", () => {
-  it("lista la pantalla de equipos para cualquier persona y el mostrador solo para IT", () => {
-    expect(pantallas.map((p) => p.id)).toEqual(["prestamos-equipos", "prestamos-mostrador"]);
+  it("lista la pantalla de equipos para cualquier persona y el mostrador y los vencidos solo para IT", () => {
+    expect(pantallas.map((p) => p.id)).toEqual(["prestamos-equipos", "prestamos-mostrador", "prestamos-vencidos"]);
     expect(pantallas[0]?.visible).toBeUndefined();
     expect(pantallas[1]?.visible).toBeDefined();
+    expect(pantallas[2]?.visible).toBeDefined();
   });
 
   it("enseña el mostrador solo si la API deja ver los vencidos", async () => {

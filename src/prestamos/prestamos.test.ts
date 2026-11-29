@@ -3,7 +3,7 @@ import { crearServidor } from "../../app/server.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { rutas } from "./index.js";
-import { hoy, OCUPACIONES, PRESTAMOS, solicitarEquipo } from "./prestamos.js";
+import { hoy, listarVencidos, OCUPACIONES, PRESTAMOS, solicitarEquipo } from "./prestamos.js";
 
 const PERSONAS: Record<string, { email: string; nombre: string }> = {
   "token-it": { email: "it@empresa.com", nombre: "IT" },
@@ -153,6 +153,18 @@ describe("operaciones «Solo IT»", () => {
       { id: reciente, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2020-06-01" },
     ]);
     await app.close();
+  });
+
+  it("un préstamo con devolución hoy no está vencido, y sí al día siguiente", async () => {
+    const almacen = almacenEnMemoria();
+    const antiguo = await darDeAlta(almacen, "Monitor 03");
+    const delDia = await darDeAlta(almacen, "Proyector 02");
+    await ocupar(almacen, antiguo, "prestado", "ana.perez@empresa.com", "2099-11-10");
+    await ocupar(almacen, delDia, "prestado", "marcos.ruiz@empresa.com", "2099-11-29");
+    expect(await listarVencidos(almacen, "2099-11-29")).toEqual([
+      { id: antiguo, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2099-11-10" },
+    ]);
+    expect(await listarVencidos(almacen, "2099-11-30")).toHaveLength(2);
   });
 });
 
