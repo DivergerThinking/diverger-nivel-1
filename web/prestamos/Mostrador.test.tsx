@@ -58,6 +58,20 @@ describe("pantalla Mostrador de IT", () => {
     });
   });
 
+  it.each([
+    ["El equipo no está prestado", 409],
+    ["No existe el equipo", 404],
+  ])("enseña «%s» cuando apuntar la devolución responde %i", async (mensaje, status) => {
+    vi.stubGlobal("fetch", (_ruta: string, opciones: { method: string }) =>
+      Promise.resolve(opciones.method === "POST" ? respuesta({ error: mensaje }, status) : respuesta(EQUIPOS)),
+    );
+    render(<Mostrador sesion={SESION} />);
+    fireEvent.click(await screen.findByText("Apuntar devolución"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe(mensaje);
+    });
+  });
+
   it("enseña el mensaje de la API tal cual cuando falla la operación", async () => {
     vi.stubGlobal("fetch", (_ruta: string, opciones: { method: string }) =>
       Promise.resolve(opciones.method === "POST" ? respuesta({ error: "Solo IT puede hacer esto." }, 403) : respuesta(EQUIPOS)),

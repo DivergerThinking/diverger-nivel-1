@@ -129,6 +129,7 @@ describe("operaciones «Solo IT»", () => {
     const noPrestado = await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers });
     expect(noPrestado.statusCode).toBe(409);
     expect(noPrestado.json()).toEqual({ error: "El equipo no está prestado" });
+    expect(await almacen.obtener(OCUPACIONES, id)).toMatchObject({ estado: "reservado", persona: "marcos.ruiz@empresa.com" });
     const noExiste = await app.inject({ method: "POST", url: "/api/equipos/nada/devolucion", headers });
     expect(noExiste.statusCode).toBe(404);
     await app.close();
