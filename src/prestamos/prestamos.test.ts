@@ -9,7 +9,10 @@ const PERSONAS: Record<string, { email: string; nombre: string }> = {
   "token-it": { email: "it@empresa.com", nombre: "IT" },
   "token-lucia": { email: "lucia.gomez@empresa.com", nombre: "Lucía" },
   "token-marcos": { email: "marcos.ruiz@empresa.com", nombre: "Marcos" },
+  "token-inventario": { email: "inventario@empresa.iam.gserviceaccount.com", nombre: "Inventario" },
 };
+
+const CUENTA_DE_SERVICIO = "inventario@empresa.iam.gserviceaccount.com";
 
 async function servidor(almacen: Almacen) {
   return crearServidor({
@@ -487,6 +490,57 @@ describe("GET /api/equipos", () => {
       persona: "ana.perez@empresa.com",
       devolucion: "2099-12-01",
     });
+    await app.close();
+  });
+});
+
+describe("cuenta de servicio del inventario de IT (HU-ACC-03)", () => {
+  async function conCuentaEnLaListaDeIt(almacen: Almacen, nombre: string): Promise<string> {
+    const id = await darDeAlta(almacen, nombre);
+    process.env["CORREOS_IT"] = `it@empresa.com,${CUENTA_DE_SERVICIO}`;
+    return id;
+  }
+
+  it("recibe 200 con la lista de préstamos vencidos", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await conCuentaEnLaListaDeIt(almacen, "Monitor 03");
+    await ocupar(almacen, id, "prestado", "ana.perez@empresa.com", "2020-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: { authorization: "Bearer token-inventario" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2020-11-20" }]);
+    await app.close();
+  });
+
+  it("solicita un equipo disponible y queda reservado a su nombre", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await conCuentaEnLaListaDeIt(almacen, "Monitor 03");
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/solicitud`,
+      headers: { authorization: "Bearer token-inventario" },
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({
+      id,
+      nombre: "Monitor 03",
+      estado: "reservado",
+      persona: CUENTA_DE_SERVICIO,
+      devolucion: "2099-11-20",
+    });
+    await app.close();
+  });
+
+  it("con un token emitido para otro cliente OAuth recibe 401 y ningún equipo", async () => {
+    const almacen = almacenEnMemoria();
+    await conCuentaEnLaListaDeIt(almacen, "Monitor 03");
+    // Quien verifica el token (lib/auth.ts) devuelve null si la audiencia no es la del cliente de la aplicación.
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ url: "/api/equipos", headers: { authorization: "Bearer token-de-otro-cliente" } });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
     await app.close();
   });
 });
