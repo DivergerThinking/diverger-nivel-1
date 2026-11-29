@@ -8,6 +8,7 @@ import { hoy, OCUPACIONES, PRESTAMOS, solicitarEquipo } from "./prestamos.js";
 const PERSONAS: Record<string, { email: string; nombre: string }> = {
   "token-it": { email: "it@empresa.com", nombre: "IT" },
   "token-lucia": { email: "lucia.gomez@empresa.com", nombre: "Lucía" },
+  "token-marcos": { email: "marcos.ruiz@empresa.com", nombre: "Marcos" },
 };
 
 async function servidor(almacen: Almacen) {
@@ -337,6 +338,51 @@ describe("POST /api/equipos/{id}/prestamo", () => {
     const respuesta = await prestar(app, id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, { authorization: "Bearer token-lucia" });
     expect(respuesta.statusCode).toBe(403);
     expect(await almacen.listar(OCUPACIONES)).toHaveLength(0);
+    await app.close();
+  });
+});
+
+describe("peticiones simultáneas sobre el mismo equipo (HU-SOL-04)", () => {
+  const cuerpo = { devolucion: "2099-11-20" };
+
+  it("dos solicitudes de personas distintas: una recibe 201, la otra 409, y el equipo queda a nombre de una sola", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const pedir = (token: string) =>
+      app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: `Bearer ${token}` }, payload: cuerpo });
+    const respuestas = await Promise.all([pedir("token-lucia"), pedir("token-marcos")]);
+    expect(respuestas.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    const rechazada = respuestas.find((r) => r.statusCode === 409);
+    expect(rechazada?.json()).toEqual({ error: "El equipo no está disponible" });
+    const ganadora = respuestas.find((r) => r.statusCode === 201)?.json<{ persona: string }>().persona;
+    expect(await almacen.listar(OCUPACIONES)).toMatchObject([{ equipoId: id, estado: "reservado", persona: ganadora }]);
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+    await app.close();
+  });
+
+  it("una solicitud y un préstamo en el mostrador a la vez: una recibe 201, el otro 409, y la lista muestra una sola persona", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Monitor 03");
+    const app = await servidor(almacen);
+    const solicitar = () =>
+      app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: "Bearer token-lucia" }, payload: cuerpo });
+    const prestar = () =>
+      app.inject({
+        method: "POST",
+        url: `/api/equipos/${id}/prestamo`,
+        headers: { authorization: "Bearer token-it" },
+        payload: { persona: "ana.perez@empresa.com", ...cuerpo },
+      });
+    const respuestas = await Promise.all([solicitar(), prestar()]);
+    expect(respuestas.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está disponible" });
+    const lista = await app.inject({ url: "/api/equipos", headers: { authorization: "Bearer token-it" } });
+    const equipos = lista.json<{ nombre: string; persona?: string }[]>();
+    const monitor = equipos.filter((equipo) => equipo.nombre === "Monitor 03");
+    expect(monitor).toHaveLength(1);
+    expect(["lucia.gomez@empresa.com", "ana.perez@empresa.com"]).toContain(monitor[0]?.persona);
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
     await app.close();
   });
 });
