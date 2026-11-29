@@ -89,6 +89,8 @@ describe("pantalla Equipos: pedir un equipo", () => {
 
   it.each([
     [400, "Falta la fecha de devolución"],
+    [400, "La fecha de devolución no es válida"],
+    [400, "La fecha de devolución ya ha pasado"],
     [409, "El equipo no está disponible"],
     [404, "No existe el equipo"],
   ])("enseña el mensaje de la API tal cual con un %i", async (status, mensaje) => {
