@@ -544,3 +544,106 @@ describe("cuenta de servicio del inventario de IT (HU-ACC-03)", () => {
     await app.close();
   });
 });
+
+describe("GET /api/equipos/{id}/historial (HU-SEG-02)", () => {
+  const ti = { authorization: "Bearer token-it" };
+  const historial = (app: Awaited<ReturnType<typeof servidor>>, id: string, headers = ti) =>
+    app.inject({ url: `/api/equipos/${id}/historial`, headers });
+  const prestamo = (equipoId: string, persona: string, devolucion: string, estado: string, creado: string) => ({
+    equipoId,
+    persona,
+    devolucion,
+    estado,
+    creado,
+  });
+
+  it("enseña primero el préstamo en curso y después el devuelto", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    await almacen.guardar(PRESTAMOS, "p1", prestamo(id, "ana.perez@empresa.com", "2020-10-15", "devuelto", "2020-10-01T09:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p2", prestamo(id, "lucia.gomez@empresa.com", "2099-11-20", "prestado", "2020-11-01T09:00:00.000Z"));
+    await almacen.guardar(OCUPACIONES, id, { equipoId: id, persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20", estado: "prestado", prestamoId: "p2" });
+    const app = await servidor(almacen);
+    const respuesta = await historial(app, id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20", estado: "prestado" },
+      { persona: "ana.perez@empresa.com", devolucion: "2020-10-15", estado: "devuelto" },
+    ]);
+    await app.close();
+  });
+
+  it("enseña un solo préstamo reservado cuando solo hay ocupación, sin préstamos anteriores", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Proyector 02");
+    await ocupar(almacen, id, "reservado", "marcos.ruiz@empresa.com", "2099-11-20");
+    const app = await servidor(almacen);
+    const respuesta = await historial(app, id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ persona: "marcos.ruiz@empresa.com", devolucion: "2099-11-20", estado: "reservado" }]);
+    await app.close();
+  });
+
+  it("ordena los devueltos del más reciente al más antiguo y no mezcla los de otro equipo", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Monitor 03");
+    const otro = await darDeAlta(almacen, "Cámara 01");
+    await almacen.guardar(PRESTAMOS, "a", prestamo(id, "ana.perez@empresa.com", "2020-01-10", "devuelto", "2020-01-01T09:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "b", prestamo(id, "marcos.ruiz@empresa.com", "2020-03-10", "devuelto", "2020-03-01T09:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "c", prestamo(otro, "lucia.gomez@empresa.com", "2020-02-10", "devuelto", "2020-02-01T09:00:00.000Z"));
+    const app = await servidor(almacen);
+    const respuesta = await historial(app, id);
+    expect(respuesta.json()).toEqual([
+      { persona: "marcos.ruiz@empresa.com", devolucion: "2020-03-10", estado: "devuelto" },
+      { persona: "ana.perez@empresa.com", devolucion: "2020-01-10", estado: "devuelto" },
+    ]);
+    await app.close();
+  });
+
+  it("un equipo sin préstamos tiene el historial vacío", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const respuesta = await historial(app, id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+    await app.close();
+  });
+
+  it("recibe 404 si el equipo no existe", async () => {
+    const app = await servidor(almacenEnMemoria());
+    const respuesta = await historial(app, "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+    await app.close();
+  });
+
+  it("una empleada recibe 403 y sin token recibe 401", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    const empleada = await historial(app, id, { authorization: "Bearer token-lucia" });
+    expect(empleada.statusCode).toBe(403);
+    expect(empleada.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await app.inject({ url: `/api/equipos/${id}/historial` })).statusCode).toBe(401);
+    await app.close();
+  });
+
+  it("recorre solicitud, entrega y devolución y el préstamo pasa de reservado a prestado y a devuelto", async () => {
+    const almacen = almacenEnMemoria();
+    const id = await darDeAlta(almacen, "Portátil 07");
+    const app = await servidor(almacen);
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: "Bearer token-lucia" }, payload: { devolucion: "2099-11-20" } });
+    expect((await historial(app, id)).json()).toEqual([{ persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20", estado: "reservado" }]);
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: ti });
+    expect((await historial(app, id)).json()).toEqual([{ persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20", estado: "prestado" }]);
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: ti });
+    expect((await historial(app, id)).json()).toEqual([{ persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" }]);
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: ti, payload: { persona: "ana.perez@empresa.com", devolucion: "2099-12-01" } });
+    expect((await historial(app, id)).json()).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-12-01", estado: "prestado" },
+      { persona: "lucia.gomez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" },
+    ]);
+    await app.close();
+  });
+});

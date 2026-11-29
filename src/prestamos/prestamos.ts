@@ -32,7 +32,9 @@ export async function entregarEquipo(almacen: Almacen, id: string): Promise<Resu
   return almacen.transaccion<ResultadoEquipo>(async (tx) => {
     const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, id);
     if (ocupacion?.estado !== "reservado") return { ok: false, status: 409, error: MENSAJE_NO_RESERVADO };
+    const prestamo = await tx.obtener<Prestamo>(PRESTAMOS, ocupacion.prestamoId);
     tx.guardar(OCUPACIONES, id, { ...ocupacion, estado: "prestado" } satisfies Ocupacion);
+    if (prestamo) tx.guardar(PRESTAMOS, ocupacion.prestamoId, { ...prestamo, estado: "prestado" } satisfies Prestamo);
     return {
       ok: true,
       equipo: { id, nombre: existente.nombre, estado: "prestado", persona: ocupacion.persona, devolucion: ocupacion.devolucion },
@@ -47,9 +49,31 @@ export async function devolverEquipo(almacen: Almacen, id: string): Promise<Resu
   return almacen.transaccion<ResultadoEquipo>(async (tx) => {
     const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, id);
     if (ocupacion?.estado !== "prestado") return { ok: false, status: 409, error: MENSAJE_NO_PRESTADO };
+    const prestamo = await tx.obtener<Prestamo>(PRESTAMOS, ocupacion.prestamoId);
     tx.borrar(OCUPACIONES, id);
+    if (prestamo) tx.guardar(PRESTAMOS, ocupacion.prestamoId, { ...prestamo, estado: "devuelto" } satisfies Prestamo);
     return { ok: true, equipo: { id, nombre: existente.nombre, estado: "disponible" } };
   });
+}
+
+export type PrestamoDelHistorial = components["schemas"]["PrestamoDelHistorial"];
+
+export type ResultadoHistorial = { ok: true; historial: PrestamoDelHistorial[] } | { ok: false; status: 404; error: string };
+
+/** El historial de un equipo, del préstamo más reciente al más antiguo; el que está en curso va el primero. */
+export async function listarHistorial(almacen: Almacen, id: string): Promise<ResultadoHistorial> {
+  const existente = await obtenerEquipo(almacen, id);
+  if (!existente) return { ok: false, status: 404, error: MENSAJE_NO_EXISTE };
+  const [ocupacion, todos] = await Promise.all([almacen.obtener<Ocupacion>(OCUPACIONES, id), almacen.listar<Prestamo>(PRESTAMOS)]);
+  // Del último guardado al primero, para que a igual fecha de creación gane el más reciente.
+  const delEquipo = todos.filter((prestamo) => prestamo.equipoId === id).reverse();
+  const enCurso = delEquipo.filter((prestamo) => prestamo.estado !== "devuelto");
+  const devueltos = delEquipo.filter((prestamo) => prestamo.estado === "devuelto").sort((a, b) => b.creado.localeCompare(a.creado));
+  const actuales: Pick<Prestamo, "persona" | "devolucion" | "estado">[] = ocupacion
+    ? [enCurso[0] ? { ...enCurso[0], estado: ocupacion.estado } : ocupacion]
+    : enCurso.slice(0, 1);
+  const historial = [...actuales, ...devueltos].map(({ persona, devolucion, estado }): PrestamoDelHistorial => ({ persona, devolucion, estado }));
+  return { ok: true, historial };
 }
 
 /** Hoy en Madrid como AAAA-MM-DD. */

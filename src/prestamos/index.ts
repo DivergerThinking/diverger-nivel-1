@@ -7,6 +7,7 @@ import {
   devolverEquipo,
   entregarEquipo,
   listarEquiposConEstado,
+  listarHistorial,
   listarVencidos,
   MENSAJE_SOLO_IT,
   prestarEquipo,
@@ -20,8 +21,6 @@ async function soloIt(request: FastifyRequest, reply: FastifyReply): Promise<voi
     await reply.code(403).send({ error: MENSAJE_SOLO_IT });
   }
 }
-
-const SIN_HACER = { error: "Esta operación todavía no está disponible." };
 
 function responder(reply: FastifyReply, resultado: ResultadoEquipo) {
   return resultado.ok ? reply.send(resultado.equipo) : reply.code(resultado.status).send({ error: resultado.error });
@@ -54,6 +53,9 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       return reply.code(201).send(resultado.equipo);
     },
   );
-  app.get("/api/equipos/:id/historial", opciones, (_request, reply) => reply.code(501).send(SIN_HACER));
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", opciones, async (request, reply) => {
+    const resultado = await listarHistorial(almacen, request.params.id);
+    return resultado.ok ? resultado.historial : reply.code(resultado.status).send({ error: resultado.error });
+  });
   return Promise.resolve();
 };
