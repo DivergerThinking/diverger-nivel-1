@@ -53,8 +53,16 @@ describe("pantalla Equipos", () => {
 });
 
 describe("pantallas del contexto prestamos", () => {
-  it("lista la pantalla de equipos para cualquier persona con la sesión iniciada", () => {
-    expect(pantallas.map((p) => p.id)).toEqual(["prestamos-equipos"]);
+  it("lista la pantalla de equipos para cualquier persona y el mostrador solo para IT", () => {
+    expect(pantallas.map((p) => p.id)).toEqual(["prestamos-equipos", "prestamos-mostrador"]);
     expect(pantallas[0]?.visible).toBeUndefined();
+    expect(pantallas[1]?.visible).toBeDefined();
+  });
+
+  it("enseña el mostrador solo si la API deja ver los vencidos", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Solo IT puede hacer esto." }, 403)));
+    expect(await pantallas[1]?.visible?.(SESION)).toBe(false);
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([])));
+    expect(await pantallas[1]?.visible?.(SESION)).toBe(true);
   });
 });

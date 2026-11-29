@@ -1,11 +1,43 @@
 // Interfaz pública del contexto «prestamos»: lo único que pueden importar los demás (ADR 0003 del harness).
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { listarEquiposConEstado } from "./prestamos.js";
+import { esCuentaDeIt } from "../equipos/index.js";
+import {
+  devolverEquipo,
+  entregarEquipo,
+  listarEquiposConEstado,
+  listarVencidos,
+  MENSAJE_SOLO_IT,
+  type ResultadoEquipo,
+} from "./prestamos.js";
+
+/** Deja pasar solo a las cuentas de CORREOS_IT; a las demás les responde 403. */
+async function soloIt(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!request.persona || !esCuentaDeIt(request.persona.email)) {
+    await reply.code(403).send({ error: MENSAJE_SOLO_IT });
+  }
+}
+
+const SIN_HACER = { error: "Esta operación todavía no está disponible." };
+
+function responder(reply: FastifyReply, resultado: ResultadoEquipo) {
+  return resultado.ok ? reply.send(resultado.equipo) : reply.code(resultado.status).send({ error: resultado.error });
+}
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
+  const opciones = { preHandler: soloIt };
   app.get("/api/equipos", () => listarEquiposConEstado(almacen));
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", opciones, async (request, reply) =>
+    responder(reply, await entregarEquipo(almacen, request.params.id)),
+  );
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", opciones, async (request, reply) =>
+    responder(reply, await devolverEquipo(almacen, request.params.id)),
+  );
+  app.get("/api/prestamos/vencidos", opciones, () => listarVencidos(almacen));
+  // Solo IT, pero su lógica es de otras historias: hasta entonces la cuenta de un empleado ya recibe 403.
+  app.post("/api/equipos/:id/prestamo", opciones, (_request, reply) => reply.code(501).send(SIN_HACER));
+  app.get("/api/equipos/:id/historial", opciones, (_request, reply) => reply.code(501).send(SIN_HACER));
   return Promise.resolve();
 };
