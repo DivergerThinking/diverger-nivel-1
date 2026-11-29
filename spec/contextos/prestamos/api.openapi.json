@@ -1,0 +1,272 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Préstamos",
+    "version": "1.0.0",
+    "description": "Estado de los equipos, solicitudes, entregas, préstamos en el mostrador, devoluciones, vencidos e historial. Sigue la API fijada por el cliente: rutas sin prefijo de contexto y errores {\"error\": \"<mensaje>\"}."
+  },
+  "servers": [{ "url": "/" }],
+  "security": [{ "google": [] }],
+  "paths": {
+    "/api/equipos": {
+      "get": {
+        "operationId": "prestamos.listarEquipos",
+        "summary": "Ver los equipos y su estado (todos)",
+        "responses": {
+          "200": {
+            "description": "La lista de equipos; cada uno lleva `persona` y `devolucion` solo si está reservado o prestado",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Equipo" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" }
+        }
+      }
+    },
+    "/api/equipos/{id}/solicitud": {
+      "post": {
+        "operationId": "prestamos.solicitarEquipo",
+        "summary": "Pedir un equipo (todos)",
+        "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/Solicitud" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "El equipo, con `estado: \"reservado\"`, `persona` (el correo de quien lo pide) y `devolucion`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Equipo" } }
+            }
+          },
+          "400": {
+            "description": "«Falta la fecha de devolución», «La fecha de devolución no es válida» si no es una fecha real, o «La fecha de devolución ya ha pasado»",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": {
+            "description": "«El equipo no está disponible», si está reservado o prestado",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipos/{id}/entrega": {
+      "post": {
+        "operationId": "prestamos.entregarEquipo",
+        "summary": "Entregar un equipo reservado (solo IT)",
+        "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "responses": {
+          "200": {
+            "description": "El equipo, con `estado: \"prestado\"` y la misma `persona` y `devolucion` de la solicitud",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Equipo" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "403": { "$ref": "#/components/responses/SoloIT" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": {
+            "description": "«El equipo no está reservado»",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipos/{id}/prestamo": {
+      "post": {
+        "operationId": "prestamos.prestarEquipo",
+        "summary": "Prestar en el mostrador (solo IT)",
+        "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PrestamoEnElMostrador" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "El equipo, con `estado: \"prestado\"`, `persona` y `devolucion`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Equipo" } }
+            }
+          },
+          "400": {
+            "description": "«Faltan la persona o la fecha de devolución», o «La fecha de devolución no es válida» si no es una fecha real",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "403": { "$ref": "#/components/responses/SoloIT" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": {
+            "description": "«El equipo no está disponible», si está reservado o prestado",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipos/{id}/devolucion": {
+      "post": {
+        "operationId": "prestamos.devolverEquipo",
+        "summary": "Apuntar la devolución (solo IT)",
+        "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "responses": {
+          "200": {
+            "description": "El equipo, con `estado: \"disponible\"`, sin `persona` ni `devolucion`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Equipo" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "403": { "$ref": "#/components/responses/SoloIT" },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": {
+            "description": "«El equipo no está prestado»",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/prestamos/vencidos": {
+      "get": {
+        "operationId": "prestamos.listarVencidos",
+        "summary": "Ver los préstamos vencidos (solo IT)",
+        "responses": {
+          "200": {
+            "description": "Los equipos prestados cuya fecha de devolución es anterior a hoy, del más antiguo al más reciente",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PrestamoVencido" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "403": { "$ref": "#/components/responses/SoloIT" }
+        }
+      }
+    },
+    "/api/equipos/{id}/historial": {
+      "get": {
+        "operationId": "prestamos.listarHistorial",
+        "summary": "Ver el historial de un equipo (solo IT)",
+        "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "responses": {
+          "200": {
+            "description": "Los préstamos del equipo, del más reciente al más antiguo",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PrestamoDelHistorial" } }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "403": { "$ref": "#/components/responses/SoloIT" },
+          "404": { "$ref": "#/components/responses/NoExiste" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "google": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Token de identidad de Google, con el correo verificado y emitido para el cliente OAuth de la aplicación, de una persona o de una cuenta de servicio"
+      }
+    },
+    "parameters": {
+      "id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+    },
+    "responses": {
+      "SinSesion": {
+        "description": "«Inicia sesión con Google.», sin un token válido",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "SoloIT": {
+        "description": "«Solo IT puede hacer esto.», con una cuenta que no es de IT",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "NoExiste": {
+        "description": "«No existe el equipo»",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      }
+    },
+    "schemas": {
+      "Equipo": {
+        "type": "object",
+        "required": ["id", "nombre", "estado"],
+        "properties": {
+          "id": { "type": "string" },
+          "nombre": { "type": "string" },
+          "estado": { "type": "string", "enum": ["disponible", "reservado", "prestado"] },
+          "persona": { "type": "string", "description": "El correo de quien lo tiene; solo si está reservado o prestado" },
+          "devolucion": { "$ref": "#/components/schemas/FechaDeDevolucion" }
+        }
+      },
+      "Solicitud": {
+        "type": "object",
+        "properties": { "devolucion": { "type": "string" } }
+      },
+      "PrestamoEnElMostrador": {
+        "type": "object",
+        "properties": {
+          "persona": { "type": "string" },
+          "devolucion": { "type": "string" }
+        }
+      },
+      "PrestamoVencido": {
+        "type": "object",
+        "required": ["id", "nombre", "persona", "devolucion"],
+        "properties": {
+          "id": { "type": "string" },
+          "nombre": { "type": "string" },
+          "persona": { "type": "string" },
+          "devolucion": { "$ref": "#/components/schemas/FechaDeDevolucion" }
+        }
+      },
+      "PrestamoDelHistorial": {
+        "type": "object",
+        "required": ["persona", "devolucion", "estado"],
+        "properties": {
+          "persona": { "type": "string" },
+          "devolucion": { "$ref": "#/components/schemas/FechaDeDevolucion" },
+          "estado": { "type": "string", "enum": ["reservado", "prestado", "devuelto"] }
+        }
+      },
+      "FechaDeDevolucion": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "description": "Texto AAAA-MM-DD de una fecha que existe"
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      }
+    }
+  }
+}

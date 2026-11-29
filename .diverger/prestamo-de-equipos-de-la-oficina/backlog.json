@@ -1,0 +1,1767 @@
+{
+  "schemaVersion": 1,
+  "initiative": {
+    "id": "prestamo-de-equipos-de-la-oficina",
+    "title": "Préstamo de equipos de la oficina",
+    "vision": "Una aplicación para gestionar el préstamo de equipos de la oficina: los empleados ven qué hay disponible y lo piden prestado por unos días, e IT da de alta los equipos, entrega y recoge, y ve qué préstamos han vencido.",
+    "summary": "Hoy los préstamos de portátiles, monitores y proyectores se apuntan en una hoja de cálculo y se piden por correo a IT: no se sabe qué está libre sin preguntar, dos personas esperan el mismo portátil y nadie se entera de que un préstamo ha vencido.\n\nLa aplicación permite a los empleados ver los equipos y pedir uno disponible, y a IT dar de alta, entregar, prestar en el mostrador, apuntar devoluciones, ver los vencidos y consultar el historial. Un equipo nunca se reserva ni se presta dos veces a la vez. La API es exactamente la que fija el cliente, porque el inventario de IT se conecta a ella. Quedan fuera la anulación de solicitudes por los empleados y los avisos por correo.",
+    "language": "es",
+    "delivery": {
+      "mode": "manual"
+    },
+    "conventions": {
+      "areas": {
+        "ACC": "Acceso y permisos",
+        "SOL": "Consulta y solicitud de equipos",
+        "GES": "Gestión de equipos y préstamos",
+        "SEG": "Seguimiento de préstamos"
+      }
+    },
+    "requirements": [
+      {
+        "id": "RQ.001",
+        "title": "Entrar con la cuenta de Google de la empresa, tanto los empleados como IT",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.002",
+        "title": "Ver los equipos y su estado (disponible, reservado o prestado) y, si están reservados o prestados, la persona que los tiene y la fecha de devolución",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.003",
+        "title": "Pedir un equipo disponible con la fecha de devolución; el equipo queda reservado a nombre de quien lo pide hasta que IT se lo entrega",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.004",
+        "title": "Validar la fecha de devolución de una solicitud: obligatoria, con formato AAAA-MM-DD, una fecha que exista y no anterior a hoy, el día en Madrid",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.005",
+        "title": "Dar de alta un equipo, solo IT, con un nombre obligatorio y único sin distinguir mayúsculas ni espacios al principio o al final",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.006",
+        "title": "Entregar un equipo reservado, solo IT: pasa a prestado con la misma persona y fecha de devolución de la solicitud",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.007",
+        "title": "Prestar en el mostrador, solo IT, con la persona y la fecha de devolución, que puede ser anterior a hoy; un préstamo así ya aparece entre los vencidos",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.008",
+        "title": "Apuntar la devolución de un equipo prestado, solo IT: el equipo vuelve a estar disponible",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.009",
+        "title": "Ver los préstamos vencidos, solo IT: los equipos prestados cuya fecha de devolución es anterior a hoy, del más antiguo al más reciente",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.010",
+        "title": "Consultar el historial de préstamos de un equipo, solo IT, del más reciente al más antiguo, con la persona, la fecha de devolución y el estado (reservado, prestado o devuelto)",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.011",
+        "title": "Impedir que un equipo esté reservado o prestado dos veces a la vez: si llegan dos peticiones a la vez para el mismo equipo disponible, sean solicitudes o préstamos en el mostrador, una sale bien y la otra se rechaza",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.012",
+        "title": "Reservar a las cuentas de IT las operaciones marcadas «Solo IT»; cualquier otra cuenta recibe un rechazo",
+        "type": "Funcional",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.013",
+        "title": "Todas las rutas de la API necesitan haber iniciado sesión con un token de identidad de Google válido, con el correo verificado y emitido para el cliente OAuth de la aplicación, de una persona o de una cuenta de servicio",
+        "type": "No funcional: seguridad",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.014",
+        "title": "La API tiene que ser exactamente la del anexo, con sus rutas, códigos y mensajes de error, porque el inventario de IT se va a conectar a ella",
+        "type": "No funcional: compatibilidad",
+        "source": "peticion.md"
+      },
+      {
+        "id": "RQ.015",
+        "title": "Las cuentas de IT son las de la variable de entorno CORREOS_IT, con los correos separados por comas: la lista se fija en la configuración del despliegue, no en el código. Dos correos son el mismo aunque cambien las mayúsculas",
+        "type": "No funcional: seguridad",
+        "source": "peticion.md"
+      }
+    ],
+    "decisions": []
+  },
+  "epics": [
+    {
+      "id": "EP-01",
+      "title": "Acceso y permisos",
+      "description": "Los empleados e IT entran con su cuenta de Google de la empresa y solo las cuentas de IT hacen las operaciones de IT. El inventario de IT se conecta con una cuenta de servicio a la API que fija el cliente. La lista de cuentas de IT se fija en la configuración del despliegue."
+    },
+    {
+      "id": "EP-02",
+      "title": "Consulta y solicitud de equipos",
+      "description": "Los empleados ven los equipos con su estado y piden uno disponible con la fecha en que lo devolverán. El equipo queda reservado a su nombre y nunca a nombre de dos personas a la vez. Queda fuera que los empleados anulen una solicitud."
+    },
+    {
+      "id": "EP-03",
+      "title": "Gestión de equipos y préstamos",
+      "description": "IT da de alta los equipos, entrega los reservados, presta directamente en el mostrador y apunta las devoluciones. Cada operación deja el equipo en su estado: disponible, reservado o prestado."
+    },
+    {
+      "id": "EP-04",
+      "title": "Seguimiento de préstamos",
+      "description": "IT ve qué préstamos han vencido, del más antiguo al más reciente, y consulta el historial de cada equipo. Quedan fuera los avisos por correo de préstamos vencidos."
+    }
+  ],
+  "stories": [
+    {
+      "id": "HU-ACC-01",
+      "epic": "EP-01",
+      "kind": "story",
+      "title": "Entrar con la cuenta de Google de la empresa",
+      "requirements": [
+        "RQ.001",
+        "RQ.013"
+      ],
+      "role": "empleado",
+      "goal": "entrar en la aplicación con mi cuenta de Google de la empresa",
+      "benefit": "no tener que crear ni recordar otra contraseña",
+      "context": "Cubre RQ.001 y RQ.013 (peticion.md): todos entran con su cuenta de Google de la empresa y todas las rutas de la API necesitan un token de identidad de Google válido, con el correo verificado y emitido para el cliente OAuth de la aplicación.",
+      "notes": "El dominio de Google de la empresa y si hay que limitar el acceso a sus cuentas siguen como pregunta abierta; los criterios no dependen de ello. La entrada por pantalla se apoya en el supuesto de que la aplicación tiene pantallas web. [SUPUESTO] El beneficio es una deducción: la petición no dice por qué se entra con Google.",
+      "definitionOfDone": "Criterios de aceptación probados.\nCódigos y mensajes de error iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "la empleada «lucia.gomez@empresa.com» sin sesión iniciada en la aplicación",
+          "when": "entra con su cuenta de Google de la empresa",
+          "then": "ve la lista de equipos y cada operación que hace queda a nombre de «lucia.gomez@empresa.com»"
+        },
+        {
+          "type": "positive",
+          "given": "la cuenta de IT «it@empresa.com» sin sesión iniciada en la aplicación",
+          "when": "entra con su cuenta de Google de la empresa",
+          "then": "ve la lista de equipos y cada operación que hace queda a nombre de «it@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "una petición a `GET /api/equipos` sin token",
+          "when": "llega a la aplicación",
+          "then": "recibe 401 con `{\"error\": \"Inicia sesión con Google.\"}` y no recibe ningún equipo"
+        },
+        {
+          "type": "negative",
+          "given": "una petición a `GET /api/equipos` con un token de identidad de Google de «lucia.gomez@empresa.com» con el correo sin verificar",
+          "when": "llega a la aplicación",
+          "then": "recibe 401 con `{\"error\": \"Inicia sesión con Google.\"}` y no recibe ningún equipo"
+        }
+      ],
+      "externalDependencies": [
+        "Cuentas de Google de la empresa",
+        "Cliente OAuth de la aplicación"
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "L",
+        "hours": 8
+      },
+      "storyPoints": 5,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [],
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: dependencias externas sin plan confirmado: Cuentas de Google de la empresa; Cliente OAuth de la aplicación · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-ACC-02",
+      "epic": "EP-01",
+      "kind": "story",
+      "title": "Reservar a IT las operaciones de IT",
+      "requirements": [
+        "RQ.012",
+        "RQ.015"
+      ],
+      "role": "técnico de IT",
+      "goal": "hacer en exclusiva las operaciones marcadas «Solo IT»",
+      "benefit": "que ningún empleado dé de alta, entregue o recoja equipos por su cuenta",
+      "context": "Cubre RQ.012 y RQ.015 (peticion.md, anexo): las operaciones «Solo IT» responden 403 a cualquier otra cuenta, y las cuentas de IT son las de la variable de entorno `CORREOS_IT`, fijada en la configuración del despliegue. Responde al riesgo de que un empleado pueda hacer lo que solo le toca a IT.",
+      "definitionOfDone": "Criterios de aceptación probados en las seis operaciones «Solo IT» de la API.\nLa lista de cuentas de IT se lee de la configuración del despliegue, no del código.\nCódigos y mensajes de error iguales a los de la API fijada por el cliente.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "la variable `CORREOS_IT` con «it@empresa.com,soporte@empresa.com» y una sesión de la cuenta «IT@Empresa.com»",
+          "when": "da de alta el equipo «Portátil 07»",
+          "then": "recibe 201 y el equipo «Portátil 07» queda con estado `disponible`"
+        },
+        {
+          "type": "negative",
+          "given": "la variable `CORREOS_IT` con «it@empresa.com,soporte@empresa.com» y una sesión de la empleada «lucia.gomez@empresa.com»",
+          "when": "envía `POST /api/equipos` con `{\"nombre\": \"Portátil 08\"}`",
+          "then": "recibe 403 con `{\"error\": \"Solo IT puede hacer esto.\"}` y el equipo «Portátil 08» no se crea"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Portátil 07» con estado `reservado` a nombre de «lucia.gomez@empresa.com» y una sesión de la empleada «lucia.gomez@empresa.com», que no está en `CORREOS_IT`",
+          "when": "envía `POST /api/equipos/{id}/entrega` de «Portátil 07»",
+          "then": "recibe 403 con `{\"error\": \"Solo IT puede hacer esto.\"}` y «Portátil 07» sigue reservado"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Monitor 03» con estado `prestado` a «marcos.ruiz@empresa.com» y una sesión del empleado «marcos.ruiz@empresa.com», que no está en `CORREOS_IT`",
+          "when": "envía `POST /api/equipos/{id}/devolucion` de «Monitor 03»",
+          "then": "recibe 403 con `{\"error\": \"Solo IT puede hacer esto.\"}` y «Monitor 03» sigue prestado"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-ACC-01"
+      ],
+      "blockedByReasons": {
+        "HU-ACC-01": "Distinguir a IT exige saber qué cuenta ha iniciado sesión."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-ACC-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-ACC-03",
+      "epic": "EP-01",
+      "kind": "story",
+      "title": "Conectar el inventario de IT con una cuenta de servicio",
+      "requirements": [
+        "RQ.013",
+        "RQ.014",
+        "RQ.015"
+      ],
+      "role": "responsable del inventario de IT",
+      "goal": "conectar el inventario a la aplicación con una cuenta de servicio",
+      "benefit": "tener el inventario al día con los préstamos sin que IT copie los datos a mano",
+      "context": "Cubre RQ.013, RQ.014 y RQ.015 (peticion.md, anexo): el inventario de IT entra con una cuenta de servicio que está en la lista de IT, así que también puede hacer lo de un empleado, y la API tiene que ser exactamente la del anexo. Responde al riesgo de que el inventario deje de funcionar si la API cambia.",
+      "notes": "La petición no dice qué sistema es el inventario de IT ni qué operaciones usará. [SUPUESTO] El beneficio es una deducción: la petición no dice para qué se conecta el inventario.",
+      "definitionOfDone": "Criterios de aceptación probados.\nLas ocho operaciones de la API fijada por el cliente responden con sus rutas, códigos, campos y mensajes exactos.\nLos errores son un objeto JSON `{\"error\": \"<mensaje>\"}`.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "la cuenta de servicio «inventario@empresa.iam.gserviceaccount.com» incluida en `CORREOS_IT` y con un token de identidad de Google emitido para el cliente OAuth de la aplicación",
+          "when": "envía `GET /api/prestamos/vencidos`",
+          "then": "recibe 200 con la lista de préstamos vencidos"
+        },
+        {
+          "type": "positive",
+          "given": "la misma cuenta de servicio y el equipo «Monitor 03» con estado `disponible`",
+          "when": "envía `POST /api/equipos/{id}/solicitud` de «Monitor 03» con `{\"devolucion\": \"2099-11-20\"}`",
+          "then": "recibe 201 con el equipo, `estado: \"reservado\"`, `persona: \"inventario@empresa.iam.gserviceaccount.com\"` y `devolucion: \"2099-11-20\"`"
+        },
+        {
+          "type": "negative",
+          "given": "la misma cuenta de servicio con un token de identidad de Google emitido para otro cliente OAuth",
+          "when": "envía `GET /api/equipos`",
+          "then": "recibe 401 con `{\"error\": \"Inicia sesión con Google.\"}` y no recibe ningún equipo"
+        }
+      ],
+      "externalDependencies": [
+        "Inventario de IT y su cuenta de servicio",
+        "Cliente OAuth de la aplicación"
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "L",
+        "hours": 8
+      },
+      "storyPoints": 5,
+      "status": "published",
+      "sprint": "SP-02",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-ACC-02",
+        "HU-SEG-01"
+      ],
+      "blockedByReasons": {
+        "HU-ACC-02": "La cuenta de servicio entra como cuenta de IT.",
+        "HU-SEG-01": "Su primer escenario consulta los préstamos vencidos con la cuenta de servicio."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: dependencias externas sin plan confirmado: Inventario de IT y su cuenta de servicio; Cliente OAuth de la aplicación; depende de HU-ACC-02, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-SOL-01",
+      "epic": "EP-02",
+      "kind": "story",
+      "title": "Ver los equipos y su estado",
+      "requirements": [
+        "RQ.002"
+      ],
+      "role": "empleado",
+      "goal": "ver los equipos de la oficina y su estado",
+      "benefit": "saber qué está libre sin preguntar a IT",
+      "context": "Cubre RQ.002 (peticion.md): cualquier empleado ve los equipos y su estado. Hoy no se sabe qué está libre sin preguntar.",
+      "notes": "La pantalla de la lista se apoya en el supuesto de que la aplicación tiene pantallas web.",
+      "definitionOfDone": "Criterios de aceptación probados.\nCampos de la respuesta iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Portátil 07» con estado `disponible` y el equipo «Proyector 02» con estado `reservado` a nombre de «marcos.ruiz@empresa.com» con devolución «2099-11-20», y una sesión de la empleada «lucia.gomez@empresa.com»",
+          "when": "abre la lista de equipos",
+          "then": "ve «Portátil 07» como disponible, sin persona ni fecha, y «Proyector 02» como reservado, con «marcos.ruiz@empresa.com» y «2099-11-20»"
+        },
+        {
+          "type": "positive",
+          "given": "el equipo «Monitor 03» con estado `prestado` a nombre de «ana.perez@empresa.com» con devolución «2099-12-01»",
+          "when": "la empleada «lucia.gomez@empresa.com» envía `GET /api/equipos`",
+          "then": "recibe 200 y «Monitor 03» lleva `id`, `nombre`, `estado: \"prestado\"`, `persona: \"ana.perez@empresa.com\"` y `devolucion: \"2099-12-01\"`"
+        },
+        {
+          "type": "negative",
+          "given": "una persona sin sesión iniciada",
+          "when": "envía `GET /api/equipos`",
+          "then": "recibe 401 con `{\"error\": \"Inicia sesión con Google.\"}` y no ve ningún equipo"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-GES-01"
+      ],
+      "blockedByReasons": {
+        "HU-GES-01": "La lista exige equipos dados de alta."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-GES-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-SOL-02",
+      "epic": "EP-02",
+      "kind": "story",
+      "title": "Pedir un equipo disponible",
+      "requirements": [
+        "RQ.003"
+      ],
+      "role": "empleado",
+      "goal": "pedir un equipo disponible con la fecha en que lo devolveré",
+      "benefit": "tenerlo reservado a mi nombre sin escribir un correo a IT",
+      "context": "Cubre RQ.003 (peticion.md): el empleado pide un equipo libre con la fecha de devolución y el equipo queda reservado a su nombre hasta que IT se lo entrega. Hoy los equipos se piden por correo.",
+      "notes": "Cómo se libera un equipo reservado que el empleado no recoge sigue como pregunta abierta. [SUPUESTO] La reserva no caduca.",
+      "definitionOfDone": "Criterios de aceptación probados.\nRuta, códigos y mensajes de error iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Portátil 07» con estado `disponible` y una sesión de la empleada «lucia.gomez@empresa.com»",
+          "when": "pide «Portátil 07» con la fecha de devolución «2099-11-20»",
+          "then": "recibe 201 y el equipo queda con `estado: \"reservado\"`, `persona: \"lucia.gomez@empresa.com\"` y `devolucion: \"2099-11-20\"`"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Proyector 02» con estado `reservado` a nombre de «marcos.ruiz@empresa.com»",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Proyector 02» con la fecha de devolución «2099-11-20»",
+          "then": "recibe 409 con «El equipo no está disponible» y «Proyector 02» sigue reservado a nombre de «marcos.ruiz@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Monitor 03» con estado `prestado` a nombre de «ana.perez@empresa.com»",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Monitor 03» con la fecha de devolución «2099-11-20»",
+          "then": "recibe 409 con «El equipo no está disponible» y «Monitor 03» sigue prestado a «ana.perez@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "ningún equipo con el id «no-existe»",
+          "when": "la empleada «lucia.gomez@empresa.com» envía `POST /api/equipos/no-existe/solicitud` con `{\"devolucion\": \"2099-11-20\"}`",
+          "then": "recibe 404 con «No existe el equipo» y no se crea ninguna reserva"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "L",
+        "hours": 8
+      },
+      "storyPoints": 5,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-GES-01"
+      ],
+      "blockedByReasons": {
+        "HU-GES-01": "Pedir exige un equipo dado de alta."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-GES-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-SOL-03",
+      "epic": "EP-02",
+      "kind": "story",
+      "title": "Validar la fecha de devolución de una solicitud",
+      "requirements": [
+        "RQ.004"
+      ],
+      "role": "empleado",
+      "goal": "recibir un aviso cuando la fecha de devolución de mi solicitud falta, no existe o ya ha pasado",
+      "benefit": "corregirla en el momento y no dejar una reserva con una fecha imposible",
+      "context": "Cubre RQ.004 (peticion.md, anexo): la fecha de devolución de una solicitud es obligatoria, va como texto AAAA-MM-DD, tiene que ser una fecha que exista y no puede ser anterior a hoy, el día en Madrid.",
+      "notes": "Si hay una duración máxima de préstamo sigue como pregunta abierta. [SUPUESTO] No hay duración máxima. [SUPUESTO] Una fecha con otro formato, «20/11/2026», recibe el mismo mensaje que una fecha que no existe; el anexo no lo fija.",
+      "definitionOfDone": "Criterios de aceptación probados.\n«Hoy» se calcula con el día en Madrid.\nMensajes de error iguales a los de la API fijada por el cliente.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el 29 de noviembre de 2026 en Madrid, el equipo «Portátil 07» con estado `disponible`",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Portátil 07» con la fecha de devolución «2026-11-29»",
+          "then": "recibe 201 y el equipo queda reservado con `devolucion: \"2026-11-29\"`"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Portátil 07» con estado `disponible`",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Portátil 07» sin fecha de devolución",
+          "then": "recibe 400 con «Falta la fecha de devolución» y «Portátil 07» sigue disponible"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Portátil 07» con estado `disponible`",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Portátil 07» con la fecha de devolución «2026-02-30»",
+          "then": "recibe 400 con «La fecha de devolución no es válida» y «Portátil 07» sigue disponible"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Portátil 07» con estado `disponible`",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Portátil 07» con la fecha de devolución «20/11/2026»",
+          "then": "recibe 400 con «La fecha de devolución no es válida» y «Portátil 07» sigue disponible"
+        },
+        {
+          "type": "negative",
+          "given": "el 29 de noviembre de 2026 en Madrid, el equipo «Portátil 07» con estado `disponible`",
+          "when": "la empleada «lucia.gomez@empresa.com» pide «Portátil 07» con la fecha de devolución «2026-11-28»",
+          "then": "recibe 400 con «La fecha de devolución ya ha pasado» y «Portátil 07» sigue disponible"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "S",
+        "hours": 2
+      },
+      "storyPoints": 2,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-SOL-02"
+      ],
+      "blockedByReasons": {
+        "HU-SOL-02": "La validación se aplica a la solicitud de un equipo."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-SOL-02, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-SOL-04",
+      "epic": "EP-02",
+      "kind": "story",
+      "title": "Impedir que un equipo se reserve o se preste dos veces",
+      "requirements": [
+        "RQ.011"
+      ],
+      "role": "empleado",
+      "goal": "recibir un rechazo cuando otra persona se queda con el equipo en el mismo momento",
+      "benefit": "no esperar un equipo que ya tiene otra persona",
+      "context": "Cubre RQ.011 (peticion.md, anexo): un equipo no puede estar reservado o prestado dos veces a la vez, ni siquiera si dos personas lo piden en el mismo momento. Es lo más importante para el cliente, uno de sus criterios de éxito y su primera preocupación.",
+      "definitionOfDone": "Criterios de aceptación probados con peticiones simultáneas.\nNunca salen bien dos peticiones a la vez para el mismo equipo disponible.\nMensaje de error igual al de la API fijada por el cliente.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Portátil 07» con estado `disponible` y las solicitudes de «lucia.gomez@empresa.com» y de «marcos.ruiz@empresa.com» para «Portátil 07», las dos con devolución «2099-11-20»",
+          "when": "las dos solicitudes llegan a la vez",
+          "then": "una recibe 201 y la otra 409 con «El equipo no está disponible», y «Portátil 07» queda reservado a nombre de una sola de las dos personas"
+        },
+        {
+          "type": "positive",
+          "given": "el equipo «Monitor 03» con estado `disponible`, la solicitud de «lucia.gomez@empresa.com» para «Monitor 03» y el préstamo en el mostrador de «Monitor 03» a «ana.perez@empresa.com», las dos con devolución «2099-11-20»",
+          "when": "la solicitud y el préstamo en el mostrador llegan a la vez",
+          "then": "una recibe 201 y la otra 409 con «El equipo no está disponible», y la lista de equipos muestra «Monitor 03» con una sola persona"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Monitor 03» con estado `reservado` a nombre de «lucia.gomez@empresa.com» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "presta «Monitor 03» en el mostrador a «ana.perez@empresa.com» con la fecha de devolución «2099-11-20»",
+          "then": "recibe 409 con «El equipo no está disponible» y «Monitor 03» sigue reservado a nombre de «lucia.gomez@empresa.com»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "L",
+        "hours": 8
+      },
+      "storyPoints": 5,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-SOL-02",
+        "HU-GES-03"
+      ],
+      "blockedByReasons": {
+        "HU-SOL-02": "La regla se comprueba sobre las solicitudes.",
+        "HU-GES-03": "La regla se comprueba también sobre los préstamos en el mostrador."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-SOL-02, HU-GES-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-GES-01",
+      "epic": "EP-03",
+      "kind": "story",
+      "title": "Dar de alta un equipo",
+      "requirements": [
+        "RQ.005"
+      ],
+      "role": "técnico de IT",
+      "goal": "dar de alta un equipo con su nombre",
+      "benefit": "que los empleados lo vean disponible y puedan pedirlo",
+      "context": "Cubre RQ.005 (peticion.md, anexo): IT da de alta los equipos con un nombre obligatorio y único. Dos nombres son el mismo si solo se diferencian en mayúsculas o en espacios al principio o al final.",
+      "notes": "[SUPUESTO] El `id` de cada equipo lo genera la aplicación. La pantalla de alta se apoya en el supuesto de que la aplicación tiene pantallas web.",
+      "definitionOfDone": "Criterios de aceptación probados.\nRuta, códigos y mensajes de error iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "una sesión de la cuenta de IT «it@empresa.com» y ningún equipo con el nombre «Portátil 07»",
+          "when": "da de alta un equipo con el nombre «Portátil 07»",
+          "then": "recibe 201 con `id`, `nombre: \"Portátil 07\"` y `estado: \"disponible\"`, y «Portátil 07» aparece en la lista de equipos"
+        },
+        {
+          "type": "negative",
+          "given": "una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "da de alta un equipo con el nombre vacío",
+          "then": "recibe 400 con «Falta el nombre del equipo» y no se crea ningún equipo"
+        },
+        {
+          "type": "negative",
+          "given": "una sesión de la cuenta de IT «it@empresa.com» y el equipo «Portátil 07» dado de alta",
+          "when": "da de alta un equipo con el nombre « portátil 07 »",
+          "then": "recibe 409 con «Ya hay un equipo con ese nombre» y la lista sigue con un solo «Portátil 07»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-ACC-01"
+      ],
+      "blockedByReasons": {
+        "HU-ACC-01": "Dar de alta exige una sesión iniciada."
+      },
+      "readiness": {
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-GES-02",
+      "epic": "EP-03",
+      "kind": "story",
+      "title": "Entregar un equipo reservado",
+      "requirements": [
+        "RQ.006"
+      ],
+      "role": "técnico de IT",
+      "goal": "entregar un equipo reservado a quien lo pidió",
+      "benefit": "que conste quién lo tiene y hasta cuándo sin volver a apuntar sus datos",
+      "context": "Cubre RQ.006 (peticion.md, anexo): IT entrega los equipos reservados y el equipo pasa a prestado con la misma persona y fecha de devolución de la solicitud.",
+      "definitionOfDone": "Criterios de aceptación probados.\nRuta, códigos y mensajes de error iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Portátil 07» con estado `reservado` a nombre de «lucia.gomez@empresa.com» con devolución «2099-11-20» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "entrega «Portátil 07»",
+          "then": "recibe 200 y el equipo queda con `estado: \"prestado\"`, `persona: \"lucia.gomez@empresa.com\"` y `devolucion: \"2099-11-20\"`"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Monitor 03» con estado `disponible` y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "entrega «Monitor 03»",
+          "then": "recibe 409 con «El equipo no está reservado» y «Monitor 03» sigue disponible"
+        },
+        {
+          "type": "negative",
+          "given": "ningún equipo con el id «no-existe» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "envía `POST /api/equipos/no-existe/entrega`",
+          "then": "recibe 404 con «No existe el equipo»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "S",
+        "hours": 2
+      },
+      "storyPoints": 2,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-SOL-02"
+      ],
+      "blockedByReasons": {
+        "HU-SOL-02": "Entregar exige un equipo reservado por una solicitud."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-SOL-02, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-GES-03",
+      "epic": "EP-03",
+      "kind": "story",
+      "title": "Prestar un equipo en el mostrador",
+      "requirements": [
+        "RQ.007"
+      ],
+      "role": "técnico de IT",
+      "goal": "prestar un equipo disponible a quien viene a pedirlo al mostrador",
+      "benefit": "que también esos préstamos queden apuntados en la aplicación, aunque los registre con retraso",
+      "context": "Cubre RQ.007 (peticion.md, anexo): IT presta directamente a quien viene al mostrador, con la persona y la fecha de devolución. La fecha puede ser anterior a hoy, porque IT a veces apunta los préstamos con retraso; un préstamo así ya aparece entre los vencidos.",
+      "notes": "Si se puede prestar a una persona de fuera de la empresa sigue como pregunta abierta: la API no valida el campo `persona`.",
+      "definitionOfDone": "Criterios de aceptación probados.\nRuta, códigos y mensajes de error iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Monitor 03» con estado `disponible` y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "presta «Monitor 03» a «ana.perez@empresa.com» con la fecha de devolución «2099-11-20»",
+          "then": "recibe 201 y el equipo queda con `estado: \"prestado\"`, `persona: \"ana.perez@empresa.com\"` y `devolucion: \"2099-11-20\"`"
+        },
+        {
+          "type": "positive",
+          "given": "el 29 de noviembre de 2026 en Madrid, el equipo «Proyector 02» con estado `disponible` y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "presta «Proyector 02» a «ana.perez@empresa.com» con la fecha de devolución «2026-11-20»",
+          "then": "recibe 201 y «Proyector 02» aparece en la lista de préstamos vencidos"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Monitor 03» con estado `disponible` y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "presta «Monitor 03» con la fecha de devolución «2099-11-20» y sin persona",
+          "then": "recibe 400 con «Faltan la persona o la fecha de devolución» y «Monitor 03» sigue disponible"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Monitor 03» con estado `disponible` y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "presta «Monitor 03» a «ana.perez@empresa.com» con la fecha de devolución «2026-02-30»",
+          "then": "recibe 400 con «La fecha de devolución no es válida» y «Monitor 03» sigue disponible"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Portátil 07» con estado `reservado` a nombre de «lucia.gomez@empresa.com» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "presta «Portátil 07» a «ana.perez@empresa.com» con la fecha de devolución «2099-11-20»",
+          "then": "recibe 409 con «El equipo no está disponible» y «Portátil 07» sigue reservado a nombre de «lucia.gomez@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "ningún equipo con el id «no-existe» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "envía `POST /api/equipos/no-existe/prestamo` con `{\"persona\": \"ana.perez@empresa.com\", \"devolucion\": \"2099-11-20\"}`",
+          "then": "recibe 404 con «No existe el equipo»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-GES-01"
+      ],
+      "blockedByReasons": {
+        "HU-GES-01": "Prestar exige un equipo dado de alta."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-GES-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-GES-04",
+      "epic": "EP-03",
+      "kind": "story",
+      "title": "Apuntar la devolución de un equipo",
+      "requirements": [
+        "RQ.008"
+      ],
+      "role": "técnico de IT",
+      "goal": "apuntar la devolución de un equipo prestado",
+      "benefit": "que vuelva a estar disponible para el siguiente empleado",
+      "context": "Cubre RQ.008 (peticion.md, anexo): IT apunta las devoluciones y el equipo vuelve a estar disponible, sin persona ni fecha de devolución.",
+      "notes": "[SUPUESTO] Solo se apunta la devolución de un equipo prestado, no la de uno reservado sin entregar.",
+      "definitionOfDone": "Criterios de aceptación probados.\nRuta, códigos y mensajes de error iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Monitor 03» con estado `prestado` a «ana.perez@empresa.com» con devolución «2099-11-20» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "apunta la devolución de «Monitor 03»",
+          "then": "recibe 200 y el equipo queda con `estado: \"disponible\"`, sin `persona` ni `devolucion`"
+        },
+        {
+          "type": "negative",
+          "given": "el equipo «Portátil 07» con estado `reservado` a nombre de «lucia.gomez@empresa.com» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "apunta la devolución de «Portátil 07»",
+          "then": "recibe 409 con «El equipo no está prestado» y «Portátil 07» sigue reservado a nombre de «lucia.gomez@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "ningún equipo con el id «no-existe» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "envía `POST /api/equipos/no-existe/devolucion`",
+          "then": "recibe 404 con «No existe el equipo»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "S",
+        "hours": 2
+      },
+      "storyPoints": 2,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-GES-03"
+      ],
+      "blockedByReasons": {
+        "HU-GES-03": "Devolver exige un equipo prestado."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-GES-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-SEG-01",
+      "epic": "EP-04",
+      "kind": "story",
+      "title": "Ver los préstamos vencidos",
+      "requirements": [
+        "RQ.009"
+      ],
+      "role": "técnico de IT",
+      "goal": "ver los préstamos vencidos, del más antiguo al más reciente",
+      "benefit": "reclamar los equipos cada semana sin tener que preguntar a nadie",
+      "context": "Cubre RQ.009 (peticion.md, anexo): IT ve los equipos prestados cuya fecha de devolución es anterior a hoy, el día en Madrid. Hoy nadie se entera de que un préstamo ha vencido hasta que alguien echa en falta el equipo, y uno de los criterios de éxito es que IT revise los vencidos cada semana.",
+      "definitionOfDone": "Criterios de aceptación probados.\n«Hoy» se calcula con el día en Madrid.\nRuta, campos y orden iguales a los de la API fijada por el cliente.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el 29 de noviembre de 2026 en Madrid, «Portátil 07» prestado a «lucia.gomez@empresa.com» con devolución «2026-11-20», «Monitor 03» prestado a «ana.perez@empresa.com» con devolución «2026-11-10» y «Proyector 02» prestado a «marcos.ruiz@empresa.com» con devolución «2026-11-29»",
+          "when": "la cuenta de IT «it@empresa.com» abre los préstamos vencidos",
+          "then": "ve «Monitor 03» y después «Portátil 07», cada uno con `id`, `nombre`, `persona` y `devolucion`, y no ve «Proyector 02»"
+        },
+        {
+          "type": "negative",
+          "given": "el 29 de noviembre de 2026 en Madrid, el equipo «Altavoz 01» con estado `reservado` a nombre de «marcos.ruiz@empresa.com» con devolución «2026-11-15», sin entregar",
+          "when": "la cuenta de IT «it@empresa.com» abre los préstamos vencidos",
+          "then": "«Altavoz 01» no aparece en la lista, porque no está prestado"
+        },
+        {
+          "type": "negative",
+          "given": "una sesión de la empleada «lucia.gomez@empresa.com»",
+          "when": "envía `GET /api/prestamos/vencidos`",
+          "then": "recibe 403 con «Solo IT puede hacer esto.» y no recibe ningún préstamo"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-GES-03"
+      ],
+      "blockedByReasons": {
+        "HU-GES-03": "Un préstamo vencido exige un equipo prestado."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-GES-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    },
+    {
+      "id": "HU-SEG-02",
+      "epic": "EP-04",
+      "kind": "story",
+      "title": "Consultar el historial de un equipo",
+      "requirements": [
+        "RQ.010"
+      ],
+      "role": "técnico de IT",
+      "goal": "consultar el historial de préstamos de un equipo",
+      "benefit": "saber quién lo ha tenido cuando aparece un daño o falta un accesorio",
+      "context": "Cubre RQ.010 (peticion.md, anexo): IT consulta el historial de cada equipo, del más reciente al más antiguo, con la persona, la fecha de devolución y el estado de cada préstamo (reservado, prestado o devuelto).",
+      "notes": "[SUPUESTO] El beneficio es una deducción: la petición pide el historial sin decir para qué lo usa IT.",
+      "definitionOfDone": "Criterios de aceptación probados.\nRuta, campos y orden iguales a los de la API fijada por el cliente.\nTextos revisados en español de España.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el equipo «Portátil 07» con un préstamo devuelto de «ana.perez@empresa.com» con devolución «2026-10-15» y, después, un préstamo en curso de «lucia.gomez@empresa.com» con devolución «2099-11-20»",
+          "when": "la cuenta de IT «it@empresa.com» consulta el historial de «Portátil 07»",
+          "then": "ve primero el préstamo de «lucia.gomez@empresa.com» con «2099-11-20» y estado `prestado`, y después el de «ana.perez@empresa.com» con «2026-10-15» y estado `devuelto`"
+        },
+        {
+          "type": "positive",
+          "given": "el equipo «Proyector 02» con estado `reservado` a nombre de «marcos.ruiz@empresa.com» con devolución «2099-11-20», sin préstamos anteriores",
+          "when": "la cuenta de IT «it@empresa.com» consulta el historial de «Proyector 02»",
+          "then": "ve un solo préstamo, de «marcos.ruiz@empresa.com», con «2099-11-20» y estado `reservado`"
+        },
+        {
+          "type": "negative",
+          "given": "ningún equipo con el id «no-existe» y una sesión de la cuenta de IT «it@empresa.com»",
+          "when": "envía `GET /api/equipos/no-existe/historial`",
+          "then": "recibe 404 con «No existe el equipo»"
+        }
+      ],
+      "priority": "must",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "status": "published",
+      "sprint": "SP-01",
+      "assignee": "P-01",
+      "blockedBy": [
+        "HU-GES-03"
+      ],
+      "blockedByReasons": {
+        "HU-GES-03": "El historial exige préstamos apuntados."
+      },
+      "readiness": {
+        "state": "partial",
+        "pending": "DoR-08: depende de HU-GES-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "TA-001",
+      "story": "HU-ACC-01",
+      "title": "Validación del token de identidad de Google en todas las rutas, con la respuesta 401",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-002",
+      "story": "HU-ACC-01",
+      "title": "Pantalla de entrada con la cuenta de Google",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-003",
+      "story": "HU-ACC-01",
+      "title": "Pruebas de la entrada y de las peticiones sin token o con un token no válido",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-004",
+      "story": "HU-ACC-02",
+      "title": "Comprobación de la cuenta contra CORREOS_IT en las operaciones «Solo IT», con la respuesta 403",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-005",
+      "story": "HU-ACC-02",
+      "title": "Acciones de IT visibles solo para las cuentas de IT",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-006",
+      "story": "HU-ACC-02",
+      "title": "Pruebas de las seis operaciones «Solo IT» con una cuenta de IT y con una de empleado",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-007",
+      "story": "HU-ACC-03",
+      "title": "Aceptación del token de una cuenta de servicio y formato JSON de los errores",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-008",
+      "story": "HU-ACC-03",
+      "title": "Pruebas de contrato de las ocho operaciones de la API fijada por el cliente",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-009",
+      "story": "HU-SOL-01",
+      "title": "Operación GET /api/equipos con el estado, la persona y la devolución",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-010",
+      "story": "HU-SOL-01",
+      "title": "Pantalla con la lista de equipos y su estado",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-011",
+      "story": "HU-SOL-01",
+      "title": "Pruebas de la lista con equipos en los tres estados",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-012",
+      "story": "HU-SOL-02",
+      "title": "Registro de los préstamos de cada equipo con su persona, devolución y estado",
+      "discipline": "data",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-013",
+      "story": "HU-SOL-02",
+      "title": "Operación POST /api/equipos/{id}/solicitud con sus errores 404 y 409",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-014",
+      "story": "HU-SOL-02",
+      "title": "Formulario para pedir un equipo desde la lista",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-015",
+      "story": "HU-SOL-02",
+      "title": "Pruebas de la solicitud sobre equipos disponibles, reservados, prestados e inexistentes",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-016",
+      "story": "HU-SOL-03",
+      "title": "Validación de la fecha de devolución con el día en Madrid",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-017",
+      "story": "HU-SOL-03",
+      "title": "Mensajes de error de la fecha en el formulario de solicitud",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-018",
+      "story": "HU-SOL-03",
+      "title": "Pruebas de fechas que faltan, que no existen, de ayer y de hoy",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-019",
+      "story": "HU-SOL-04",
+      "title": "Cambio de estado del equipo en una sola operación atómica",
+      "discipline": "data",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-020",
+      "story": "HU-SOL-04",
+      "title": "Respuesta 409 a la petición que llega segunda en solicitudes y préstamos en el mostrador",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-021",
+      "story": "HU-SOL-04",
+      "title": "Pruebas con peticiones simultáneas sobre el mismo equipo",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-022",
+      "story": "HU-GES-01",
+      "title": "Registro de los equipos con su nombre normalizado y único",
+      "discipline": "data",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-023",
+      "story": "HU-GES-01",
+      "title": "Operación POST /api/equipos con sus errores 400 y 409",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-024",
+      "story": "HU-GES-01",
+      "title": "Formulario de alta de un equipo",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-025",
+      "story": "HU-GES-01",
+      "title": "Pruebas del alta con nombres vacíos y repetidos con mayúsculas y espacios",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-026",
+      "story": "HU-GES-02",
+      "title": "Operación POST /api/equipos/{id}/entrega con sus errores 404 y 409",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-027",
+      "story": "HU-GES-02",
+      "title": "Acción de entregar en los equipos reservados",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-028",
+      "story": "HU-GES-02",
+      "title": "Pruebas de la entrega sobre equipos reservados, disponibles e inexistentes",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-029",
+      "story": "HU-GES-03",
+      "title": "Operación POST /api/equipos/{id}/prestamo con sus errores 400, 404 y 409",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-030",
+      "story": "HU-GES-03",
+      "title": "Formulario de préstamo en el mostrador con la persona y la fecha",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-031",
+      "story": "HU-GES-03",
+      "title": "Pruebas del préstamo en el mostrador con fechas pasadas, datos que faltan y equipos no disponibles",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-032",
+      "story": "HU-GES-04",
+      "title": "Operación POST /api/equipos/{id}/devolucion con sus errores 404 y 409",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-033",
+      "story": "HU-GES-04",
+      "title": "Acción de apuntar la devolución en los equipos prestados",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-034",
+      "story": "HU-GES-04",
+      "title": "Pruebas de la devolución sobre equipos prestados, reservados e inexistentes",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-035",
+      "story": "HU-SEG-01",
+      "title": "Operación GET /api/prestamos/vencidos ordenada del más antiguo al más reciente",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-036",
+      "story": "HU-SEG-01",
+      "title": "Pantalla de préstamos vencidos para IT",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-037",
+      "story": "HU-SEG-01",
+      "title": "Pruebas de los vencidos con fechas de ayer, de hoy y de equipos reservados",
+      "discipline": "qa",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-038",
+      "story": "HU-SEG-02",
+      "title": "Operación GET /api/equipos/{id}/historial ordenada del más reciente al más antiguo",
+      "discipline": "backend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-039",
+      "story": "HU-SEG-02",
+      "title": "Pantalla del historial de un equipo para IT",
+      "discipline": "frontend",
+      "assignee": "P-01"
+    },
+    {
+      "id": "TA-040",
+      "story": "HU-SEG-02",
+      "title": "Pruebas del historial con préstamos reservados, prestados y devueltos",
+      "discipline": "qa",
+      "assignee": "P-01"
+    }
+  ],
+  "team": [
+    {
+      "id": "P-01",
+      "name": "José Luis Calvo",
+      "role": "Desarrollo",
+      "dedication": 1,
+      "usesAiAgent": true
+    }
+  ],
+  "sprints": [
+    {
+      "id": "SP-01",
+      "name": "Sprint 1",
+      "goal": "Que los empleados entren con Google, vean y pidan equipos, y que IT los dé de alta, los entregue, los preste, apunte las devoluciones y vea los vencidos y el historial.",
+      "start": "2026-11-30",
+      "end": "2026-12-11",
+      "capacityHours": 56
+    },
+    {
+      "id": "SP-02",
+      "name": "Sprint 2",
+      "goal": "Que el inventario de IT se conecte a la API con su cuenta de servicio.",
+      "start": "2026-12-14",
+      "end": "2026-12-25",
+      "capacityHours": 56
+    }
+  ],
+  "assumptions": [
+    "[SUPUESTO] La aplicación tiene pantallas web para los empleados y para IT, además de la API — la petición dice que los empleados «ven» y «piden» los equipos, pero solo detalla la API.",
+    "[SUPUESTO] Una reserva no caduca: el equipo sigue reservado hasta que IT lo entrega — la petición no habla de caducidad y los empleados no anulan solicitudes.",
+    "[SUPUESTO] Solo se apunta la devolución de un equipo prestado, no la de uno reservado sin entregar — la API responde 409 «El equipo no está prestado» en ese caso.",
+    "[SUPUESTO] El `id` de cada equipo lo genera la aplicación — el alta solo envía el nombre y la respuesta devuelve el `id`.",
+    "[SUPUESTO] No hay duración máxima de préstamo ni límite de equipos por persona — la petición no menciona ninguno.",
+    "[SUPUESTO] IT consulta el historial para saber quién ha tenido un equipo cuando aparece un daño o falta un accesorio — la petición pide el historial sin decir para qué.",
+    "[SUPUESTO] Una fecha de devolución igual a hoy es válida en una solicitud — la API solo rechaza una fecha «anterior a hoy».",
+    "[SUPUESTO] Una fecha de devolución con otro formato, «20/11/2026», recibe 400 «La fecha de devolución no es válida» — el anexo solo define ese mensaje para una fecha que no es real.",
+    "[SUPUESTO] El inventario de IT se conecta para tener sus datos al día con los préstamos sin que IT los copie a mano — la petición no dice para qué se conecta.",
+    "[SUPUESTO] Entrar con Google evita crear y recordar otra contraseña — la petición no dice por qué se entra con Google.",
+    "[SUPUESTO] Todas las historias son imprescindibles, también el historial — la API tiene que ser exactamente la del anexo, con sus ocho operaciones.",
+    "[SUPUESTO] ¿Cómo se libera un equipo reservado que el empleado no recoge?: en esta fase no se libera; el equipo sigue reservado hasta que IT lo entrega (supuesto razonable: la API del anexo no tiene ninguna operación para liberarlo y la petición deja fuera anular solicitudes)",
+    "[SUPUESTO] ¿La aplicación necesita pantallas web propias para los empleados y para IT, o basta con la API?: tiene pantallas web para los empleados y para IT, además de la API (web/pantallas.ts: la plantilla del proyecto define las pantallas de cada contexto, la sesión de Google que reciben y cómo llaman a la API)",
+    "[SUPUESTO] ¿Cuál es el dominio de Google de la empresa y hay que limitar el acceso a sus cuentas?: no se limita por dominio; entra cualquier cuenta con un token de identidad de Google válido, con el correo verificado y emitido para el cliente OAuth de la aplicación (lib/auth.ts: comprueba el cliente OAuth y el correo verificado, no el dominio)",
+    "[SUPUESTO] ¿Hay una duración máxima de préstamo o un límite de equipos por persona?: no hay ninguno de los dos (supuesto razonable: ni la petición ni la API del anexo definen un error para ellos)",
+    "[SUPUESTO] ¿Se puede prestar en el mostrador a una persona de fuera de la empresa?: sí, la aplicación acepta la persona que escriba IT (supuesto razonable: el anexo solo rechaza el préstamo cuando falta la persona, no valida quién es)",
+    "[SUPUESTO] ¿Para qué usa IT el historial de cada equipo?: para saber quién ha tenido un equipo cuando aparece un daño o falta un accesorio (supuesto razonable: la petición pide el historial sin decir para qué, y la respuesta no cambia lo que devuelve la API)",
+    "[SUPUESTO] ¿El inventario de IT usa las ocho operaciones de la API, incluido el historial, o solo algunas?: se construyen las ocho (supuesto razonable: la petición dice que la API tiene que ser exactamente la del anexo)",
+    "[SUPUESTO] ¿Qué código y qué mensaje devuelve la API cuando la fecha no tiene el formato AAAA-MM-DD?: 400 «La fecha de devolución no es válida» (supuesto razonable: es el único mensaje del anexo para una fecha que no vale)",
+    "[SUPUESTO] Sprints de 10 días laborables: el equipo no ha dado su duración.",
+    "[SUPUESTO] El primer sprint empieza el lunes 30 de noviembre de 2026: el equipo no ha dado la fecha de inicio.",
+    "[SUPUESTO] Jornada de 8 horas al día: el equipo no ha dado la suya.",
+    "[SUPUESTO] Factor de foco 0,7: el equipo no ha dado el suyo.",
+    "[SUPUESTO] Modalidad de desarrollo: solo trabajo manual; el equipo no ha dicho si usará IA."
+  ],
+  "openQuestions": [
+    "[media] ¿Qué tecnología, alojamiento y plazo de entrega se esperan?",
+    "[media] ¿«Todos los préstamos» durante el primer mes admite algún margen, y cómo se medirá?",
+    "[baja] ¿Cuántos equipos y usuarios se esperan?",
+    "[media] ¿Se añaden los enablers transversales de la plantilla (Sprint 0, rendimiento, pentesting, UAT y despliegue)?"
+  ],
+  "providers": {
+    "github": {
+      "key": "github:divergerthinking/diverger-nivel-1",
+      "applied": 349,
+      "owner": "DivergerThinking",
+      "repo": "diverger-nivel-1",
+      "repositoryId": "R_kgDOVj7Qhg",
+      "url": "https://github.com/DivergerThinking/diverger-nivel-1",
+      "issueTypes": {
+        "story": "Feature",
+        "task": "Task"
+      },
+      "items": {
+        "EP-01": {
+          "number": 401,
+          "id": 6681294766,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx3rg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/401",
+          "assignee": null
+        },
+        "EP-02": {
+          "number": 402,
+          "id": 6681294936,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx4WA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/402",
+          "assignee": null
+        },
+        "EP-03": {
+          "number": 403,
+          "id": 6681295083,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx46w",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/403",
+          "assignee": null
+        },
+        "EP-04": {
+          "number": 404,
+          "id": 6681295247,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx5jw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/404",
+          "assignee": null
+        },
+        "HU-ACC-01": {
+          "number": 405,
+          "id": 6681295453,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx6XQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/405",
+          "assignee": null
+        },
+        "HU-ACC-02": {
+          "number": 406,
+          "id": 6681295694,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx7Tg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/406",
+          "assignee": null
+        },
+        "HU-ACC-03": {
+          "number": 407,
+          "id": 6681295912,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx8KA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/407",
+          "assignee": null
+        },
+        "HU-SOL-01": {
+          "number": 408,
+          "id": 6681296206,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx9Tg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/408",
+          "assignee": null
+        },
+        "HU-SOL-02": {
+          "number": 409,
+          "id": 6681296426,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx-Kg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/409",
+          "assignee": null
+        },
+        "HU-SOL-03": {
+          "number": 410,
+          "id": 6681296657,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx_EQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/410",
+          "assignee": null
+        },
+        "HU-SOL-04": {
+          "number": 411,
+          "id": 6681296878,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjx_7g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/411",
+          "assignee": null
+        },
+        "HU-GES-01": {
+          "number": 412,
+          "id": 6681297143,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyA9w",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/412",
+          "assignee": null
+        },
+        "HU-GES-02": {
+          "number": 413,
+          "id": 6681297417,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyCCQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/413",
+          "assignee": null
+        },
+        "HU-GES-03": {
+          "number": 414,
+          "id": 6681297636,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyC5A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/414",
+          "assignee": null
+        },
+        "HU-GES-04": {
+          "number": 415,
+          "id": 6681297872,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyD0A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/415",
+          "assignee": null
+        },
+        "HU-SEG-01": {
+          "number": 416,
+          "id": 6681298118,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyExg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/416",
+          "assignee": null
+        },
+        "HU-SEG-02": {
+          "number": 417,
+          "id": 6681298378,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyFyg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/417",
+          "assignee": null
+        },
+        "TA-001": {
+          "number": 418,
+          "id": 6681298603,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyGqw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/418",
+          "assignee": null
+        },
+        "TA-002": {
+          "number": 419,
+          "id": 6681298836,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyHlA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/419",
+          "assignee": null
+        },
+        "TA-003": {
+          "number": 420,
+          "id": 6681299096,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyImA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/420",
+          "assignee": null
+        },
+        "TA-004": {
+          "number": 421,
+          "id": 6681299366,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyJpg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/421",
+          "assignee": null
+        },
+        "TA-005": {
+          "number": 422,
+          "id": 6681299622,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyKpg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/422",
+          "assignee": null
+        },
+        "TA-006": {
+          "number": 423,
+          "id": 6681299882,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyLqg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/423",
+          "assignee": null
+        },
+        "TA-007": {
+          "number": 424,
+          "id": 6681300192,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyM4A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/424",
+          "assignee": null
+        },
+        "TA-008": {
+          "number": 425,
+          "id": 6681300432,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyN0A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/425",
+          "assignee": null
+        },
+        "TA-009": {
+          "number": 426,
+          "id": 6681300684,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyOzA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/426",
+          "assignee": null
+        },
+        "TA-010": {
+          "number": 427,
+          "id": 6681300958,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyP3g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/427",
+          "assignee": null
+        },
+        "TA-011": {
+          "number": 428,
+          "id": 6681301224,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyQ6A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/428",
+          "assignee": null
+        },
+        "TA-012": {
+          "number": 429,
+          "id": 6681301456,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyR0A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/429",
+          "assignee": null
+        },
+        "TA-013": {
+          "number": 430,
+          "id": 6681301713,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyS0Q",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/430",
+          "assignee": null
+        },
+        "TA-014": {
+          "number": 431,
+          "id": 6681302013,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyT_Q",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/431",
+          "assignee": null
+        },
+        "TA-015": {
+          "number": 432,
+          "id": 6681302258,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyU8g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/432",
+          "assignee": null
+        },
+        "TA-016": {
+          "number": 433,
+          "id": 6681302483,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyV0w",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/433",
+          "assignee": null
+        },
+        "TA-017": {
+          "number": 434,
+          "id": 6681302749,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyW3Q",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/434",
+          "assignee": null
+        },
+        "TA-018": {
+          "number": 435,
+          "id": 6681303021,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyX7Q",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/435",
+          "assignee": null
+        },
+        "TA-019": {
+          "number": 436,
+          "id": 6681303229,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyYvQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/436",
+          "assignee": null
+        },
+        "TA-020": {
+          "number": 437,
+          "id": 6681303487,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyZvw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/437",
+          "assignee": null
+        },
+        "TA-021": {
+          "number": 438,
+          "id": 6681303702,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyalg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/438",
+          "assignee": null
+        },
+        "TA-022": {
+          "number": 439,
+          "id": 6681303987,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjybsw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/439",
+          "assignee": null
+        },
+        "TA-023": {
+          "number": 440,
+          "id": 6681304278,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyc1g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/440",
+          "assignee": null
+        },
+        "TA-024": {
+          "number": 441,
+          "id": 6681304532,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyd1A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/441",
+          "assignee": null
+        },
+        "TA-025": {
+          "number": 442,
+          "id": 6681304810,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjye6g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/442",
+          "assignee": null
+        },
+        "TA-026": {
+          "number": 443,
+          "id": 6681305069,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyf7Q",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/443",
+          "assignee": null
+        },
+        "TA-027": {
+          "number": 444,
+          "id": 6681305310,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyg3g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/444",
+          "assignee": null
+        },
+        "TA-028": {
+          "number": 445,
+          "id": 6681305556,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyh1A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/445",
+          "assignee": null
+        },
+        "TA-029": {
+          "number": 446,
+          "id": 6681305799,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyixw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/446",
+          "assignee": null
+        },
+        "TA-030": {
+          "number": 447,
+          "id": 6681306086,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyj5g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/447",
+          "assignee": null
+        },
+        "TA-031": {
+          "number": 448,
+          "id": 6681306324,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyk1A",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/448",
+          "assignee": null
+        },
+        "TA-032": {
+          "number": 449,
+          "id": 6681306556,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjylvA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/449",
+          "assignee": null
+        },
+        "TA-033": {
+          "number": 450,
+          "id": 6681306911,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjynHw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/450",
+          "assignee": null
+        },
+        "TA-034": {
+          "number": 451,
+          "id": 6681307343,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyozw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/451",
+          "assignee": null
+        },
+        "TA-035": {
+          "number": 452,
+          "id": 6681307573,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyptQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/452",
+          "assignee": null
+        },
+        "TA-036": {
+          "number": 453,
+          "id": 6681307791,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyqjw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/453",
+          "assignee": null
+        },
+        "TA-037": {
+          "number": 454,
+          "id": 6681307992,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyrWA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/454",
+          "assignee": null
+        },
+        "TA-038": {
+          "number": 455,
+          "id": 6681308236,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjysTA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/455",
+          "assignee": null
+        },
+        "TA-039": {
+          "number": 456,
+          "id": 6681308463,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjytLw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/456",
+          "assignee": null
+        },
+        "TA-040": {
+          "number": 457,
+          "id": 6681308711,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjjyuJw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/457",
+          "assignee": null
+        },
+        "HU-ACC-01-prestamos": {
+          "number": 458,
+          "id": 6682137205,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklSdQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/458",
+          "assignee": null
+        },
+        "HU-ACC-02-prestamos": {
+          "number": 459,
+          "id": 6682137482,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklTig",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/459",
+          "assignee": null
+        },
+        "HU-ACC-03-prestamos": {
+          "number": 460,
+          "id": 6682137703,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklUZw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/460",
+          "assignee": null
+        },
+        "HU-GES-01-equipos": {
+          "number": 461,
+          "id": 6682137964,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklVbA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/461",
+          "assignee": null
+        },
+        "HU-GES-02-prestamos": {
+          "number": 462,
+          "id": 6682138207,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklWXw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/462",
+          "assignee": null
+        },
+        "HU-GES-03-prestamos": {
+          "number": 463,
+          "id": 6682138540,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklXrA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/463",
+          "assignee": null
+        },
+        "HU-GES-04-prestamos": {
+          "number": 464,
+          "id": 6682138764,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklYjA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/464",
+          "assignee": null
+        },
+        "HU-SEG-01-prestamos": {
+          "number": 465,
+          "id": 6682138998,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklZdg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/465",
+          "assignee": null
+        },
+        "HU-SEG-02-prestamos": {
+          "number": 466,
+          "id": 6682139257,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklaeQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/466",
+          "assignee": null
+        },
+        "HU-SOL-01-prestamos": {
+          "number": 467,
+          "id": 6682139467,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklbSw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/467",
+          "assignee": null
+        },
+        "HU-SOL-02-prestamos": {
+          "number": 468,
+          "id": 6682139894,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklc9g",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/468",
+          "assignee": null
+        },
+        "HU-SOL-03-prestamos": {
+          "number": 469,
+          "id": 6682140180,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjkleFA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/469",
+          "assignee": null
+        },
+        "HU-SOL-04-prestamos": {
+          "number": 470,
+          "id": 6682140731,
+          "nodeId": "I_kwDOVj7Qhs8AAAABjklgOw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/470",
+          "assignee": null
+        }
+      },
+      "milestones": {
+        "SP-01": {
+          "number": 1,
+          "id": 19887192,
+          "title": "SP-01 Sprint 1",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/milestone/1"
+        },
+        "SP-02": {
+          "number": 2,
+          "id": 20013948,
+          "title": "SP-02 Sprint 2",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/milestone/2"
+        }
+      },
+      "updatedAt": "2026-11-29T17:58:51Z",
+      "project": {
+        "id": "PVT_kwDOCIeNGM4BtvkY",
+        "number": 13,
+        "url": "https://github.com/orgs/DivergerThinking/projects/13",
+        "title": "Nivel 1 · ejecución dd03d171",
+        "iterations": {
+          "SP-01": "SP-01 Sprint 1",
+          "SP-02": "SP-02 Sprint 2"
+        }
+      }
+    }
+  }
+}
