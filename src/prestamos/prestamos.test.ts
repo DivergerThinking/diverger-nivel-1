@@ -98,6 +98,44 @@ describe("GET /api/equipos con la sesión de Google (HU-ACC-01)", () => {
   });
 });
 
+describe("GET /api/equipos: ver los equipos y su estado (HU-INV-02)", () => {
+  it("la empleada recibe 200 con «Portátil 07» disponible y «Monitor 03» prestado con su persona y devolución", async () => {
+    const portatil = await alta("Portátil 07");
+    const monitor = await alta("Monitor 03");
+    await almacen.guardar(ESTADOS, monitor, { id: monitor, estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await equipos("token-ana");
+    expect(respuesta.statusCode).toBe(200);
+    const lista = respuesta.json<Array<Record<string, unknown>>>();
+    expect(lista).toHaveLength(2);
+    expect(lista.find((e) => e.id === portatil)).toEqual({ id: portatil, nombre: "Portátil 07", estado: "disponible" });
+    expect(lista.find((e) => e.id === monitor)).toEqual({
+      id: monitor,
+      nombre: "Monitor 03",
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("un equipo disponible aparece sin los campos persona y devolución", async () => {
+    await alta("Portátil 07");
+    const respuesta = await equipos("token-ana");
+    expect(respuesta.statusCode).toBe(200);
+    const [portatil] = respuesta.json<Array<Record<string, unknown>>>();
+    expect(portatil?.nombre).toBe("Portátil 07");
+    expect(portatil).not.toHaveProperty("persona");
+    expect(portatil).not.toHaveProperty("devolucion");
+  });
+
+  it("sin token recibe 401 con «Inicia sesión con Google.» y ninguna lista de equipos", async () => {
+    await alta("Portátil 07");
+    const respuesta = await equipos();
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(respuesta.body).not.toContain("Portátil 07");
+  });
+});
+
 describe("listarEquipos", () => {
   it("sin equipos devuelve una lista vacía", async () => {
     expect(await listarEquipos(almacen)).toEqual([]);

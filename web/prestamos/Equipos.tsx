@@ -10,7 +10,7 @@ interface Equipo {
   devolucion?: string;
 }
 
-/** Equipos (spec/contextos/prestamos/pantallas.md, HU-ACC-01): con la sesión de Google, pide GET /api/equipos y enseña
+/** Equipos (spec/contextos/prestamos/pantallas.md, HU-ACC-01 y HU-INV-02): con la sesión de Google, pide GET /api/equipos y enseña
  * cada equipo con su estado y, si lo tiene, la persona y la fecha de devolución; si la API falla, su mensaje tal cual. */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
