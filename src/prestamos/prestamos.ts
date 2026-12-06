@@ -17,6 +17,7 @@ export const MENSAJES = {
   noDisponible: "El equipo no está disponible",
   faltaDevolucion: "Falta la fecha de devolución",
   devolucionNoValida: "La fecha de devolución no es válida",
+  devolucionPasada: "La fecha de devolución ya ha pasado",
 } as const;
 
 /** Un error de una operación con su código HTTP y el mensaje que ve la persona. */
@@ -79,17 +80,28 @@ export function esFechaReal(texto: string): boolean {
   return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
 }
 
-/** La fecha de devolución del cuerpo de la petición; 400 si falta o no es una fecha real. */
-function devolucionDe(cuerpo: unknown): string {
+// El formato de fecha de en-CA es AAAA-MM-DD.
+const MADRID = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** El día de ese instante en Madrid, como AAAA-MM-DD (contexto.md: «hoy» es el día en Madrid). */
+export function hoyEnMadrid(ahora: Date): string {
+  return MADRID.format(ahora);
+}
+
+/** La fecha de devolución del cuerpo de la petición; 400 si falta, no es una fecha real o es anterior a hoy. */
+function devolucionDe(cuerpo: unknown, hoy: string): string {
   const devolucion = typeof cuerpo === "object" && cuerpo !== null && "devolucion" in cuerpo ? cuerpo.devolucion : undefined;
   if (devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, MENSAJES.faltaDevolucion);
   if (typeof devolucion !== "string" || !esFechaReal(devolucion)) throw new ErrorDePrestamos(400, MENSAJES.devolucionNoValida);
+  // Las dos son AAAA-MM-DD, así que el orden de los textos es el de las fechas.
+  if (devolucion < hoy) throw new ErrorDePrestamos(400, MENSAJES.devolucionPasada);
   return devolucion;
 }
 
 /**
- * Reserva un equipo disponible a nombre de quien lo pide, hasta la fecha de devolución del cuerpo. El estado se lee y
- * se escribe en una misma transacción, así que de dos solicitudes a la vez solo sale bien una (ADR 0001).
+ * Reserva un equipo disponible a nombre de quien lo pide, hasta la fecha de devolución del cuerpo, que no puede ser
+ * anterior a hoy en Madrid según el reloj `ahora`. El estado se lee y se escribe en una misma transacción, así que de
+ * dos solicitudes a la vez solo sale bien una (ADR 0001).
  */
 export async function solicitarEquipo(
   almacen: Almacen,
@@ -99,14 +111,15 @@ export async function solicitarEquipo(
   ahora: () => Date = () => new Date(),
   nuevoId: () => string = randomUUID,
 ): Promise<Equipo> {
-  const devolucion = devolucionDe(cuerpo);
+  const instante = ahora();
+  const devolucion = devolucionDe(cuerpo, hoyEnMadrid(instante));
   return almacen.transaccion(async (tx) => {
     const equipo = await obtenerEquipo(tx, id);
     if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
     const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
     if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, MENSAJES.noDisponible);
     const estado: DocumentoEstado = { id: equipo.id, estado: "reservado", persona, devolucion };
-    const entrada: DocumentoHistorial = { id: nuevoId(), equipo: equipo.id, persona, devolucion, estado: "reservado", creado: ahora().toISOString() };
+    const entrada: DocumentoHistorial = { id: nuevoId(), equipo: equipo.id, persona, devolucion, estado: "reservado", creado: instante.toISOString() };
     tx.guardar(ESTADOS, equipo.id, estado);
     tx.guardar(HISTORIAL, entrada.id, entrada);
     return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };

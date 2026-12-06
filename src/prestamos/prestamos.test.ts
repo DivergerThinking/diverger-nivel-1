@@ -5,7 +5,7 @@ import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquipos, rutas } from "./index.js";
-import { ESTADOS, esFechaReal, HISTORIAL, solicitarEquipo } from "./prestamos.js";
+import { ESTADOS, esFechaReal, HISTORIAL, hoyEnMadrid, solicitarEquipo } from "./prestamos.js";
 
 const CLIENTE = "cliente-de-la-aplicacion";
 
@@ -238,6 +238,70 @@ describe("solicitarEquipo", () => {
       estado: "reservado",
       creado: "2020-11-20T10:00:00.000Z",
     });
+  });
+});
+
+describe("validar la fecha de devolución al pedir un equipo (HU-PRE-05)", () => {
+  /** Las 10:00 en Madrid del 2026-12-06: el reloj fijo de los criterios, para que el test no dependa del día. */
+  const HOY = () => new Date("2026-12-06T09:00:00Z");
+
+  it("con hoy 2026-12-06 en Madrid y devolución 2026-12-06 reserva el equipo con esa devolución", async () => {
+    const id = await alta("Portátil 07");
+    const equipo = await solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2026-12-06" }, HOY);
+    expect(equipo).toEqual({ id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2026-12-06" });
+  });
+
+  it("con hoy 2026-12-06 en Madrid y devolución 2026-12-05 falla con 400 «La fecha de devolución ya ha pasado» y no reserva", async () => {
+    const id = await alta("Portátil 07");
+    const intento = solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2026-12-05" }, HOY);
+    await expect(intento).rejects.toMatchObject({ status: 400, message: "La fecha de devolución ya ha pasado" });
+    expect(await almacen.listar(ESTADOS)).toEqual([]);
+    expect(await almacen.listar(HISTORIAL)).toEqual([]);
+  });
+
+  it("«hoy» es el día en Madrid: a las 23:30 UTC del 2026-12-05 ya es 2026-12-06 y 2026-12-05 ha pasado", async () => {
+    const id = await alta("Portátil 07");
+    const intento = solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2026-12-05" }, () => new Date("2026-12-05T23:30:00Z"));
+    await expect(intento).rejects.toMatchObject({ status: 400, message: "La fecha de devolución ya ha pasado" });
+  });
+
+  it("una fecha que no existe falla con «La fecha de devolución no es válida» aunque sea pasada", async () => {
+    const id = await alta("Portátil 07");
+    const intento = solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2026-02-30" }, HOY);
+    await expect(intento).rejects.toMatchObject({ status: 400, message: "La fecha de devolución no es válida" });
+  });
+
+  it("POST con una fecha pasada recibe 400 con «La fecha de devolución ya ha pasado» y el equipo sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, "token-ana", { devolucion: "2020-11-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    expect((await equipos("token-ana")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("POST con {\"devolucion\": \"2026-02-30\"} recibe 400 con «La fecha de devolución no es válida»", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, "token-ana", { devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("POST con {} recibe 400 con «Falta la fecha de devolución»", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, "token-ana", {});
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+  });
+});
+
+describe("hoyEnMadrid", () => {
+  it.each([
+    ["2026-12-06T09:00:00Z", "2026-12-06"],
+    ["2026-12-05T23:30:00Z", "2026-12-06"],
+    ["2026-07-15T22:30:00Z", "2026-07-16"],
+    ["2026-07-15T21:59:00Z", "2026-07-15"],
+  ])("a las %s es %s en Madrid", (instante, dia) => {
+    expect(hoyEnMadrid(new Date(instante))).toBe(dia);
   });
 });
 
