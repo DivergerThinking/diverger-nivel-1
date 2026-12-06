@@ -71,7 +71,72 @@ describe("pantalla Mostrador de IT: entregar un equipo reservado (HU-PRE-02)", (
     render(<Mostrador sesion={SESION} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
   });
+});
 
+describe("pantalla Mostrador de IT: prestar un equipo en el mostrador (HU-PRE-03)", () => {
+  async function prestar(persona: string, devolucion: string) {
+    fireEvent.click(await screen.findByRole("button", { name: "Prestar" }));
+    fireEvent.change(screen.getByLabelText(/Persona/), { target: { value: persona } });
+    fireEvent.change(screen.getByLabelText(/Fecha de devolución/), { target: { value: devolucion } });
+    fireEvent.submit(screen.getByRole("form", { name: "Prestar «Monitor 03»" }));
+  }
+
+  it("solo ofrece prestar los equipos disponibles", async () => {
+    api(respuesta({}));
+    render(<Mostrador sesion={SESION} />);
+    await screen.findByText("Monitor 03");
+    expect(screen.getAllByRole("button", { name: "Prestar" })).toHaveLength(1);
+  });
+
+  it("presta el equipo con el token de la sesión, la persona y la fecha, y lo enseña prestado", async () => {
+    const fetch = api(respuesta({ ...MONITOR, estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }, 201));
+    render(<Mostrador sesion={SESION} />);
+    await prestar("luis.gomez@empresa.com", "2099-11-20");
+    expect((await screen.findByRole("status")).textContent).toContain("prestado a luis.gomez@empresa.com hasta el 2099-11-20");
+    expect(screen.getByText("prestado")).toBeTruthy();
+    expect(screen.getByText("luis.gomez@empresa.com")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Prestar" })).toBeNull();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }),
+    });
+  });
+
+  it("acepta una fecha de devolución pasada, porque IT apunta préstamos con retraso", async () => {
+    const fetch = api(respuesta({ ...MONITOR, estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2020-11-20" }, 201));
+    render(<Mostrador sesion={SESION} />);
+    await prestar("luis.gomez@empresa.com", "2020-11-20");
+    expect((await screen.findByRole("status")).textContent).toContain("hasta el 2020-11-20");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/prestamo", expect.objectContaining({ body: JSON.stringify({ persona: "luis.gomez@empresa.com", devolucion: "2020-11-20" }) }));
+  });
+
+  it.each([
+    [400, "Faltan la persona o la fecha de devolución"],
+    [400, "La fecha de devolución no es válida"],
+    [409, "El equipo no está disponible"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("con un %i enseña «%s» tal cual", async (status, mensaje) => {
+    api(respuesta({ error: mensaje }, status));
+    render(<Mostrador sesion={SESION} />);
+    await prestar("luis.gomez@empresa.com", "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.getByText("disponible")).toBeTruthy();
+  });
+
+  it("Cancelar cierra el formulario sin prestar", async () => {
+    const fetch = api(respuesta({}));
+    render(<Mostrador sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Prestar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pantalla Mostrador de IT: quién la ve", () => {
   it("solo la ve quien puede leer los préstamos vencidos", async () => {
     const pantalla = pantallas.find((p) => p.id === "prestamos-mostrador");
     expect(pantalla?.titulo).toBe("Mostrador de IT");
