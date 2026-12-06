@@ -4,7 +4,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { ErrorDePrestamos, listarEquipos, solicitarEquipo } from "./prestamos.js";
+import { entregarEquipo, ErrorDePrestamos, listarEquipos, solicitarEquipo } from "./prestamos.js";
 
 export { listarEquipos, type Equipo, type EstadoEquipo } from "./prestamos.js";
 
@@ -26,6 +26,11 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     const { status, cuerpo } = await responder(201, () =>
       solicitarEquipo(almacen, request.params.id, request.persona?.email ?? "", request.body),
     );
+    return reply.code(status).send(cuerpo);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", async (request, reply) => {
+    const { status, cuerpo } = await responder(200, () => entregarEquipo(almacen, request.params.id, request.persona?.email ?? ""));
     return reply.code(status).send(cuerpo);
   });
 

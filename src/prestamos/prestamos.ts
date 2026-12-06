@@ -1,7 +1,7 @@
 // Lógica interna del contexto «prestamos»: los demás contextos usan solo lo que exporta index.ts.
 import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos as listarInventario, obtenerEquipo } from "../equipos/index.js";
+import { esCuentaDeIT, listarEquipos as listarInventario, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
@@ -18,12 +18,14 @@ export const MENSAJES = {
   faltaDevolucion: "Falta la fecha de devolución",
   devolucionNoValida: "La fecha de devolución no es válida",
   devolucionPasada: "La fecha de devolución ya ha pasado",
+  noReservado: "El equipo no está reservado",
+  soloIT: "Solo IT puede hacer esto.",
 } as const;
 
 /** Un error de una operación con su código HTTP y el mensaje que ve la persona. */
 export class ErrorDePrestamos extends Error {
   constructor(
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 403 | 404 | 409,
     mensaje: string,
   ) {
     super(mensaje);
@@ -47,6 +49,8 @@ export interface DocumentoEstado {
   estado: EstadoEquipo;
   persona?: string;
   devolucion?: string;
+  /** El id de la reserva o el préstamo en curso en el historial, para cambiar su estado sin buscarlo. */
+  historial?: string;
 }
 
 /**
@@ -118,10 +122,43 @@ export async function solicitarEquipo(
     if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
     const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
     if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, MENSAJES.noDisponible);
-    const estado: DocumentoEstado = { id: equipo.id, estado: "reservado", persona, devolucion };
     const entrada: DocumentoHistorial = { id: nuevoId(), equipo: equipo.id, persona, devolucion, estado: "reservado", creado: instante.toISOString() };
+    const estado: DocumentoEstado = { id: equipo.id, estado: "reservado", persona, devolucion, historial: entrada.id };
     tx.guardar(ESTADOS, equipo.id, estado);
     tx.guardar(HISTORIAL, entrada.id, entrada);
     return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+  });
+}
+
+/**
+ * IT entrega un equipo reservado: pasa a prestado con la misma persona y fecha de devolución de la solicitud, y su
+ * reserva del historial pasa a préstamo. Solo una Cuenta de IT puede hacerlo (403). El estado se lee y se escribe en
+ * una misma transacción, así que un equipo solo se entrega una vez (ADR 0001).
+ */
+export async function entregarEquipo(
+  almacen: Almacen,
+  id: string,
+  email: string,
+  ahora: () => Date = () => new Date(),
+  nuevoId: () => string = randomUUID,
+): Promise<Equipo> {
+  if (!esCuentaDeIT(email)) throw new ErrorDePrestamos(403, MENSAJES.soloIT);
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, id);
+    if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (!actual || actual.estado !== "reservado" || actual.persona === undefined || actual.devolucion === undefined) {
+      throw new ErrorDePrestamos(409, MENSAJES.noReservado);
+    }
+    const { persona, devolucion } = actual;
+    const reserva = actual.historial ? await tx.obtener<DocumentoHistorial>(HISTORIAL, actual.historial) : undefined;
+    // Sin su reserva en el historial (un dato anterior al enlace), el préstamo se apunta como una entrada nueva.
+    const entrada: DocumentoHistorial = reserva
+      ? { ...reserva, estado: "prestado" }
+      : { id: nuevoId(), equipo: equipo.id, persona, devolucion, estado: "prestado", creado: ahora().toISOString() };
+    const estado: DocumentoEstado = { id: equipo.id, estado: "prestado", persona, devolucion, historial: entrada.id };
+    tx.guardar(ESTADOS, equipo.id, estado);
+    tx.guardar(HISTORIAL, entrada.id, entrada);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
   });
 }
