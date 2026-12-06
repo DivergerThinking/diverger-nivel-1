@@ -69,7 +69,7 @@ describe("pantalla Equipos (HU-ACC-01, HU-INV-02)", () => {
   });
 });
 
-describe("pantalla Equipos: pedir un equipo disponible (HU-PRE-01)", () => {
+describe("pantalla Equipos: pedir un equipo disponible (HU-PRE-01, HU-PRE-05)", () => {
   const PORTATIL = { id: "eq-1", nombre: "Portátil 07", estado: "disponible" };
 
   /** La lista con el Portátil 07 disponible y, para la solicitud, la respuesta que se da. */

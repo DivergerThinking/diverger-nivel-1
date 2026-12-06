@@ -12,7 +12,7 @@ interface Equipo {
 
 const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message : String(motivo));
 
-/** Equipos (spec/contextos/prestamos/pantallas.md, HU-ACC-01, HU-INV-02 y HU-PRE-01): con la sesión de Google, pide
+/** Equipos (spec/contextos/prestamos/pantallas.md, HU-ACC-01, HU-INV-02, HU-PRE-01 y HU-PRE-05): con la sesión de Google, pide
  * GET /api/equipos y enseña cada equipo con su estado y, si lo tiene, la persona y la fecha de devolución. En un equipo
  * disponible la persona indica la fecha de devolución y lo pide con POST /api/equipos/{id}/solicitud. Si la API falla,
  * enseña su mensaje tal cual. */
