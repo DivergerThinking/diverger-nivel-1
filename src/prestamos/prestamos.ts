@@ -19,8 +19,11 @@ export const MENSAJES = {
   devolucionNoValida: "La fecha de devolución no es válida",
   devolucionPasada: "La fecha de devolución ya ha pasado",
   noReservado: "El equipo no está reservado",
+  faltanPersonaODevolucion: "Faltan la persona o la fecha de devolución",
   soloIT: "Solo IT puede hacer esto.",
 } as const;
+
+export type Vencido = components["schemas"]["Vencido"];
 
 /** Un error de una operación con su código HTTP y el mensaje que ve la persona. */
 export class ErrorDePrestamos extends Error {
@@ -161,4 +164,71 @@ export async function entregarEquipo(
     tx.guardar(HISTORIAL, entrada.id, entrada);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
   });
+}
+
+/** Un campo de texto del cuerpo de la petición, o undefined si no está. */
+function campoDe(cuerpo: unknown, campo: string): unknown {
+  return typeof cuerpo === "object" && cuerpo !== null && campo in cuerpo ? (cuerpo as Record<string, unknown>)[campo] : undefined;
+}
+
+const falta = (valor: unknown) => valor === undefined || valor === null || (typeof valor === "string" && valor.trim() === "");
+
+/**
+ * La persona y la fecha de devolución de un préstamo en el mostrador; 400 si falta alguna o la fecha no es real. La
+ * fecha puede ser anterior a hoy: IT a veces apunta los préstamos con retraso (contexto.md).
+ */
+function prestamoDe(cuerpo: unknown): { persona: string; devolucion: string } {
+  const persona = campoDe(cuerpo, "persona");
+  const devolucion = campoDe(cuerpo, "devolucion");
+  if (falta(persona) || typeof persona !== "string" || falta(devolucion)) throw new ErrorDePrestamos(400, MENSAJES.faltanPersonaODevolucion);
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) throw new ErrorDePrestamos(400, MENSAJES.devolucionNoValida);
+  return { persona: persona.trim(), devolucion };
+}
+
+/**
+ * IT presta en el mostrador un equipo disponible a la persona del cuerpo, hasta su fecha de devolución, sin solicitud
+ * previa. Solo una Cuenta de IT puede hacerlo (403). El estado se lee y se escribe en una misma transacción, así que de
+ * un préstamo y una solicitud a la vez sobre el mismo equipo solo sale bien uno (ADR 0001).
+ */
+export async function prestarEquipo(
+  almacen: Almacen,
+  id: string,
+  email: string,
+  cuerpo: unknown,
+  ahora: () => Date = () => new Date(),
+  nuevoId: () => string = randomUUID,
+): Promise<Equipo> {
+  if (!esCuentaDeIT(email)) throw new ErrorDePrestamos(403, MENSAJES.soloIT);
+  const { persona, devolucion } = prestamoDe(cuerpo);
+  const instante = ahora();
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, id);
+    if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, MENSAJES.noDisponible);
+    const entrada: DocumentoHistorial = { id: nuevoId(), equipo: equipo.id, persona, devolucion, estado: "prestado", creado: instante.toISOString() };
+    const estado: DocumentoEstado = { id: equipo.id, estado: "prestado", persona, devolucion, historial: entrada.id };
+    tx.guardar(ESTADOS, equipo.id, estado);
+    tx.guardar(HISTORIAL, entrada.id, entrada);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+  });
+}
+
+/**
+ * Los préstamos vencidos: los equipos prestados con fecha de devolución anterior a hoy en Madrid según el reloj
+ * `ahora`, del más antiguo al más reciente. Las reservas nunca están vencidas. Solo para una Cuenta de IT (403).
+ */
+export async function listarVencidos(almacen: Almacen, email: string, ahora: () => Date = () => new Date()): Promise<Vencido[]> {
+  if (!esCuentaDeIT(email)) throw new ErrorDePrestamos(403, MENSAJES.soloIT);
+  const hoy = hoyEnMadrid(ahora());
+  const [equipos, estados] = await Promise.all([listarInventario(almacen), almacen.listar<DocumentoEstado>(ESTADOS)]);
+  const nombres = new Map(equipos.map((e) => [e.id, e.nombre]));
+  const vencidos: Vencido[] = [];
+  for (const { id, estado, persona, devolucion } of estados) {
+    const nombre = nombres.get(id);
+    // Las dos son AAAA-MM-DD, así que el orden de los textos es el de las fechas.
+    if (estado !== "prestado" || nombre === undefined || persona === undefined || devolucion === undefined || devolucion >= hoy) continue;
+    vencidos.push({ id, nombre, persona, devolucion });
+  }
+  return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion));
 }
