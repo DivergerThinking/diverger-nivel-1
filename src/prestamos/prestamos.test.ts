@@ -574,6 +574,67 @@ describe("listarVencidos", () => {
   });
 });
 
+describe("GET /api/prestamos/vencidos: ver los préstamos vencidos (HU-SEG-01)", () => {
+  /** Las 10:00 en Madrid del 2026-12-06: el reloj fijo de los criterios, para que el test no dependa del día. */
+  const HOY = () => new Date("2026-12-06T09:00:00Z");
+
+  it("criterio 1: con «Monitor 03» hasta el 2026-11-30 y «Proyector 02» hasta el 2026-11-15, da primero el Proyector 02 con id, nombre, persona y devolución", async () => {
+    const monitor = await alta("Monitor 03");
+    const proyector = await alta("Proyector 02");
+    await prestarEquipo(almacen, monitor, "it@empresa.com", { persona: "luis.gomez@empresa.com", devolucion: "2026-11-30" }, HOY);
+    await prestarEquipo(almacen, proyector, "it@empresa.com", { persona: "ana.perez@empresa.com", devolucion: "2026-11-15" }, HOY);
+    expect(await listarVencidos(almacen, "it@empresa.com", HOY)).toEqual([
+      { id: proyector, nombre: "Proyector 02", persona: "ana.perez@empresa.com", devolucion: "2026-11-15" },
+      { id: monitor, nombre: "Monitor 03", persona: "luis.gomez@empresa.com", devolucion: "2026-11-30" },
+    ]);
+  });
+
+  it("criterio 1 por HTTP: IT recibe 200 con los vencidos del más antiguo al más reciente", async () => {
+    const monitor = await alta("Monitor 03");
+    const proyector = await alta("Proyector 02");
+    await prestar(monitor, "token-it", { persona: "luis.gomez@empresa.com", devolucion: "2020-11-30" });
+    await prestar(proyector, "token-it", { persona: "ana.perez@empresa.com", devolucion: "2020-11-15" });
+    const respuesta = await vencidos("token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: proyector, nombre: "Proyector 02", persona: "ana.perez@empresa.com", devolucion: "2020-11-15" },
+      { id: monitor, nombre: "Monitor 03", persona: "luis.gomez@empresa.com", devolucion: "2020-11-30" },
+    ]);
+  });
+
+  it("criterio 2: con solo «Portátil 07» prestado hasta hoy, 2026-12-06, la lista está vacía", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestarEquipo(almacen, portatil, "it@empresa.com", { persona: "ana.perez@empresa.com", devolucion: "2026-12-06" }, HOY);
+    expect(await listarVencidos(almacen, "it@empresa.com", HOY)).toEqual([]);
+  });
+
+  it("criterio 2 por HTTP: sin préstamos vencidos IT recibe 200 con una lista vacía", async () => {
+    const portatil = await alta("Portátil 07");
+    await prestar(portatil, "token-it", { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await vencidos("token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("criterio 3: «Monitor 04» reservado hasta el 2026-11-01 no aparece en la lista", async () => {
+    const monitor = await alta("Monitor 04");
+    await almacen.guardar(ESTADOS, monitor, { id: monitor, estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2026-11-01" });
+    expect(await listarVencidos(almacen, "it@empresa.com", HOY)).toEqual([]);
+  });
+
+  it("criterio 4: ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 con «Solo IT puede hacer esto.»", async () => {
+    const respuesta = await vencidos("token-ana");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin token recibe 401 con «Inicia sesión con Google.»", async () => {
+    const respuesta = await vencidos(undefined);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 function devolver(id: string, token: string | undefined) {
   return app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: token ? { authorization: `Bearer ${token}` } : {} });
 }
