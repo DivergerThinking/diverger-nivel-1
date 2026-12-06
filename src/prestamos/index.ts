@@ -9,6 +9,7 @@ import {
   ErrorDePrestamos,
   listarEquipos,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   registrarDevolucion,
   solicitarEquipo,
@@ -56,6 +57,11 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
     const { status, cuerpo } = await responder(200, () => listarVencidos(almacen, request.persona?.email ?? ""));
+    return reply.code(status).send(cuerpo);
+  });
+
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    const { status, cuerpo } = await responder(200, () => obtenerHistorial(almacen, request.params.id, request.persona?.email ?? ""));
     return reply.code(status).send(cuerpo);
   });
 
