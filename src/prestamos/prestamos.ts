@@ -25,6 +25,7 @@ export const MENSAJES = {
 } as const;
 
 export type Vencido = components["schemas"]["Vencido"];
+export type EntradaHistorial = components["schemas"]["EntradaHistorial"];
 
 /** Un error de una operación con su código HTTP y el mensaje que ve la persona. */
 export class ErrorDePrestamos extends Error {
@@ -253,4 +254,22 @@ export async function listarVencidos(almacen: Almacen, email: string, ahora: () 
     vencidos.push({ id, nombre, persona, devolucion });
   }
   return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion));
+}
+
+/**
+ * El historial de un equipo: sus reservas y préstamos, del más reciente al más antiguo según cuándo se crearon, con la
+ * persona, la fecha de devolución y el estado. Solo para una Cuenta de IT (403); 404 si el equipo no existe.
+ */
+export async function obtenerHistorial(almacen: Almacen, id: string, email: string): Promise<EntradaHistorial[]> {
+  if (!esCuentaDeIT(email)) throw new ErrorDePrestamos(403, MENSAJES.soloIT);
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
+  const entradas = await almacen.listar<DocumentoHistorial>(HISTORIAL);
+  return entradas
+    .filter((e) => e.equipo === equipo.id)
+    // La reserva o el préstamo en curso, si lo hay, es siempre el más reciente (ADR 0001), aunque se creara en el mismo
+    // milisegundo que la devolución anterior. El resto va por su fecha de creación: ISO en UTC, así que el orden de los
+    // textos es el de los instantes.
+    .sort((a, b) => Number(b.estado !== "devuelto") - Number(a.estado !== "devuelto") || b.creado.localeCompare(a.creado))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
