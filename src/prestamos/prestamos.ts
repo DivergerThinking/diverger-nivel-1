@@ -1,6 +1,7 @@
 // Lógica interna del contexto «prestamos»: los demás contextos usan solo lo que exporta index.ts.
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos as listarInventario } from "../equipos/index.js";
+import { listarEquipos as listarInventario, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
@@ -8,6 +9,36 @@ export type EstadoEquipo = Equipo["estado"];
 
 /** Colecciones del contexto, con su id delante (lib/datos.ts). Un documento por equipo, con su id (contexto.md). */
 export const ESTADOS = "prestamos_estadosEquipo";
+/** Un documento por reserva o préstamo (contexto.md). */
+export const HISTORIAL = "prestamos_historialPrestamos";
+
+export const MENSAJES = {
+  noExiste: "No existe el equipo",
+  noDisponible: "El equipo no está disponible",
+  faltaDevolucion: "Falta la fecha de devolución",
+  devolucionNoValida: "La fecha de devolución no es válida",
+} as const;
+
+/** Un error de una operación con su código HTTP y el mensaje que ve la persona. */
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
+}
+
+/** Una reserva o un préstamo del historial de un equipo. */
+export interface DocumentoHistorial {
+  id: string;
+  equipo: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  creado: string;
+}
 
 /** El estado actual de un equipo; sin documento, el equipo está disponible. */
 export interface DocumentoEstado {
@@ -34,5 +65,50 @@ export async function listarEquipos(almacen: Almacen): Promise<Equipo[]> {
       ...(actual.persona !== undefined ? { persona: actual.persona } : {}),
       ...(actual.devolucion !== undefined ? { devolucion: actual.devolucion } : {}),
     };
+  });
+}
+
+const FECHA = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Si el texto es una fecha AAAA-MM-DD que existe en el calendario. */
+export function esFechaReal(texto: string): boolean {
+  const partes = FECHA.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+/** La fecha de devolución del cuerpo de la petición; 400 si falta o no es una fecha real. */
+function devolucionDe(cuerpo: unknown): string {
+  const devolucion = typeof cuerpo === "object" && cuerpo !== null && "devolucion" in cuerpo ? cuerpo.devolucion : undefined;
+  if (devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, MENSAJES.faltaDevolucion);
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) throw new ErrorDePrestamos(400, MENSAJES.devolucionNoValida);
+  return devolucion;
+}
+
+/**
+ * Reserva un equipo disponible a nombre de quien lo pide, hasta la fecha de devolución del cuerpo. El estado se lee y
+ * se escribe en una misma transacción, así que de dos solicitudes a la vez solo sale bien una (ADR 0001).
+ */
+export async function solicitarEquipo(
+  almacen: Almacen,
+  id: string,
+  persona: string,
+  cuerpo: unknown,
+  ahora: () => Date = () => new Date(),
+  nuevoId: () => string = randomUUID,
+): Promise<Equipo> {
+  const devolucion = devolucionDe(cuerpo);
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, id);
+    if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, MENSAJES.noDisponible);
+    const estado: DocumentoEstado = { id: equipo.id, estado: "reservado", persona, devolucion };
+    const entrada: DocumentoHistorial = { id: nuevoId(), equipo: equipo.id, persona, devolucion, estado: "reservado", creado: ahora().toISOString() };
+    tx.guardar(ESTADOS, equipo.id, estado);
+    tx.guardar(HISTORIAL, entrada.id, entrada);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
   });
 }

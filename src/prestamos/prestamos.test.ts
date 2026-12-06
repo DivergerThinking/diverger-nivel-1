@@ -5,7 +5,7 @@ import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquipos, rutas } from "./index.js";
-import { ESTADOS } from "./prestamos.js";
+import { ESTADOS, esFechaReal, HISTORIAL, solicitarEquipo } from "./prestamos.js";
 
 const CLIENTE = "cliente-de-la-aplicacion";
 
@@ -20,6 +20,7 @@ const { TOKENS } = vi.hoisted(() => {
     "token-otro-cliente": { aud: "otro-cliente", email: "ana.perez@empresa.com", email_verified: true },
     "token-inventario": { aud: "cliente-de-la-aplicacion", email: "inventario@empresa.com", email_verified: true },
     "token-it": { aud: "cliente-de-la-aplicacion", email: "it@empresa.com", email_verified: true },
+    "token-luis": { aud: "cliente-de-la-aplicacion", email: "luis.gomez@empresa.com", email_verified: true },
   };
   return { TOKENS: tokens };
 });
@@ -133,6 +134,120 @@ describe("GET /api/equipos: ver los equipos y su estado (HU-INV-02)", () => {
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
     expect(respuesta.body).not.toContain("Portátil 07");
+  });
+});
+
+function solicitar(id: string, token: string | undefined, payload: unknown = { devolucion: "2099-11-20" }) {
+  return app.inject({
+    method: "POST",
+    url: `/api/equipos/${id}/solicitud`,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    payload: payload as object,
+  });
+}
+
+describe("POST /api/equipos/{id}/solicitud: pedir un equipo disponible (HU-PRE-01)", () => {
+  it("la empleada recibe 201 con el equipo reservado a su nombre hasta 2099-11-20", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, "token-ana");
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    expect((await equipos("token-ana")).json()).toEqual([
+      { id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("deja la reserva en el historial del equipo", async () => {
+    const id = await alta("Portátil 07");
+    await solicitar(id, "token-ana");
+    const historial = await almacen.listar<Record<string, unknown>>(HISTORIAL);
+    expect(historial).toHaveLength(1);
+    expect(historial[0]).toMatchObject({ equipo: id, persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "reservado" });
+  });
+
+  it("con el equipo reservado por luis.gomez@empresa.com recibe 409 con «El equipo no está disponible»", async () => {
+    const id = await alta("Portátil 07");
+    expect((await solicitar(id, "token-luis")).statusCode).toBe(201);
+    const respuesta = await solicitar(id, "token-ana");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    const [portatil] = (await equipos("token-ana")).json<Array<Record<string, unknown>>>();
+    expect(portatil?.persona).toBe("luis.gomez@empresa.com");
+  });
+
+  it("con el equipo prestado recibe 409 con «El equipo no está disponible»", async () => {
+    const id = await alta("Portátil 07");
+    await almacen.guardar(ESTADOS, id, { id, estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await solicitar(id, "token-ana");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("de dos solicitudes a la vez, una recibe 201, la otra 409 y el equipo queda reservado a una sola persona", async () => {
+    const id = await alta("Portátil 07");
+    const respuestas = await Promise.all([solicitar(id, "token-ana"), solicitar(id, "token-luis")]);
+    const codigos = respuestas.map((r) => r.statusCode).sort((a, b) => a - b);
+    expect(codigos).toEqual([201, 409]);
+    const rechazada = respuestas.find((r) => r.statusCode === 409);
+    expect(rechazada?.json()).toEqual({ error: "El equipo no está disponible" });
+    const ganadora = respuestas.find((r) => r.statusCode === 201)?.json<{ persona: string }>().persona;
+    const lista = (await equipos("token-ana")).json<Array<Record<string, unknown>>>();
+    expect(lista).toEqual([{ id, nombre: "Portátil 07", estado: "reservado", persona: ganadora, devolucion: "2099-11-20" }]);
+    expect(await almacen.listar(HISTORIAL)).toHaveLength(1);
+  });
+
+  it("con un equipo que no existe recibe 404 con «No existe el equipo»", async () => {
+    const respuesta = await solicitar("no-existe", "token-ana");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("sin fecha de devolución recibe 400 con «Falta la fecha de devolución»", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, "token-ana", {});
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+  });
+
+  it("con una fecha que no existe recibe 400 con «La fecha de devolución no es válida» y el equipo sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, "token-ana", { devolucion: "2099-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+    expect((await equipos("token-ana")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("sin token recibe 401 con «Inicia sesión con Google.» y no reserva nada", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await solicitar(id, undefined);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(await almacen.listar(ESTADOS)).toEqual([]);
+  });
+});
+
+describe("solicitarEquipo", () => {
+  it("guarda en el historial la fecha del reloj que recibe", async () => {
+    const id = await alta("Portátil 07");
+    await solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2099-11-20" }, () => new Date("2020-11-20T10:00:00Z"), () => "h-1");
+    expect(await almacen.obtener(HISTORIAL, "h-1")).toEqual({
+      id: "h-1",
+      equipo: id,
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+      estado: "reservado",
+      creado: "2020-11-20T10:00:00.000Z",
+    });
+  });
+});
+
+describe("esFechaReal", () => {
+  it.each(["2099-11-20", "2096-02-29", "2020-01-01"])("%s es una fecha real", (fecha) => {
+    expect(esFechaReal(fecha)).toBe(true);
+  });
+
+  it.each(["2099-02-30", "2099-13-01", "2097-02-29", "20-11-2099", "2099-11-20T00:00", "mañana"])("%s no lo es", (fecha) => {
+    expect(esFechaReal(fecha)).toBe(false);
   });
 });
 

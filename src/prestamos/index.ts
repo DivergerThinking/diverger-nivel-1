@@ -4,12 +4,30 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { listarEquipos } from "./prestamos.js";
+import { ErrorDePrestamos, listarEquipos, solicitarEquipo } from "./prestamos.js";
 
 export { listarEquipos, type Equipo, type EstadoEquipo } from "./prestamos.js";
+
+/** El código y el cuerpo de la respuesta: el resultado de la operación o {"error": "<mensaje>"}. */
+async function responder(status: number, operacion: () => Promise<object>): Promise<{ status: number; cuerpo: object }> {
+  try {
+    return { status, cuerpo: await operacion() };
+  } catch (error) {
+    if (error instanceof ErrorDePrestamos) return { status: error.status, cuerpo: { error: error.message } };
+    throw error;
+  }
+}
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
   app.get("/api/equipos", () => listarEquipos(almacen));
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const { status, cuerpo } = await responder(201, () =>
+      solicitarEquipo(almacen, request.params.id, request.persona?.email ?? "", request.body),
+    );
+    return reply.code(status).send(cuerpo);
+  });
+
   return Promise.resolve();
 };
