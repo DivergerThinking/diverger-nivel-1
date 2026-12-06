@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("pantalla Equipos (HU-ACC-01)", () => {
+describe("pantalla Equipos (HU-ACC-01, HU-INV-02)", () => {
   it("pide la lista con el token de la sesión y enseña cada equipo con su estado, persona y devolución", async () => {
     const fetch = vi.fn(() =>
       Promise.resolve(
