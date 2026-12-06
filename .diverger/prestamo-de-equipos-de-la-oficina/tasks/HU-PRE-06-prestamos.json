@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-PRE-06-prestamos",
+  "title": "Préstamos: validar la fecha de devolución de una solicitud (HU-PRE-06)",
+  "status": "pending",
+  "story": "HU-PRE-06",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-PRE-01-prestamos"]
+}
