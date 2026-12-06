@@ -19,6 +19,7 @@ export const MENSAJES = {
   devolucionNoValida: "La fecha de devolución no es válida",
   devolucionPasada: "La fecha de devolución ya ha pasado",
   noReservado: "El equipo no está reservado",
+  noPrestado: "El equipo no está prestado",
   faltanPersonaODevolucion: "Faltan la persona o la fecha de devolución",
   soloIT: "Solo IT puede hacer esto.",
 } as const;
@@ -211,6 +212,27 @@ export async function prestarEquipo(
     tx.guardar(ESTADOS, equipo.id, estado);
     tx.guardar(HISTORIAL, entrada.id, entrada);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+  });
+}
+
+/**
+ * IT apunta la devolución de un equipo prestado: vuelve a disponible, sin persona ni fecha de devolución, y su préstamo
+ * del historial pasa a devuelto. Solo una Cuenta de IT puede hacerlo (403). El estado se lee y se escribe en una misma
+ * transacción, así que un préstamo solo se devuelve una vez (ADR 0001).
+ */
+export async function registrarDevolucion(almacen: Almacen, id: string, email: string): Promise<Equipo> {
+  if (!esCuentaDeIT(email)) throw new ErrorDePrestamos(403, MENSAJES.soloIT);
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, id);
+    if (!equipo) throw new ErrorDePrestamos(404, MENSAJES.noExiste);
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (!actual || actual.estado !== "prestado") throw new ErrorDePrestamos(409, MENSAJES.noPrestado);
+    const prestamo = actual.historial ? await tx.obtener<DocumentoHistorial>(HISTORIAL, actual.historial) : undefined;
+    const estado: DocumentoEstado = { id: equipo.id, estado: "disponible" };
+    tx.guardar(ESTADOS, equipo.id, estado);
+    // Sin su préstamo en el historial (un dato anterior al enlace), no hay entrada que cerrar.
+    if (prestamo) tx.guardar(HISTORIAL, prestamo.id, { ...prestamo, estado: "devuelto" });
+    return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
   });
 }
 

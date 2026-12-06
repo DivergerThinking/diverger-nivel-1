@@ -12,10 +12,11 @@ interface Equipo {
 
 const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message : String(motivo));
 
-/** Mostrador de IT (spec/contextos/prestamos/pantallas.md, HU-PRE-02 y HU-PRE-03): con la sesión de Google, pide
- * GET /api/equipos y enseña cada equipo con su estado, persona y fecha de devolución. En un equipo reservado, IT lo
+/** Mostrador de IT (spec/contextos/prestamos/pantallas.md, HU-PRE-02, HU-PRE-03 y HU-PRE-04): con la sesión de Google,
+ * pide GET /api/equipos y enseña cada equipo con su estado, persona y fecha de devolución. En un equipo reservado, IT lo
  * entrega con POST /api/equipos/{id}/entrega; en uno disponible, lo presta indicando la persona y la fecha de devolución
- * con POST /api/equipos/{id}/prestamo. Si la API falla, enseña su mensaje tal cual. */
+ * con POST /api/equipos/{id}/prestamo; en uno prestado, apunta su devolución con POST /api/equipos/{id}/devolucion. Si
+ * la API falla, enseña su mensaje tal cual. */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +65,10 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
     );
   }
 
+  function devolver(equipo: Equipo) {
+    enviar(`/api/equipos/${encodeURIComponent(equipo.id)}/devolucion`, undefined, (e) => `Equipo «${e.nombre}» devuelto: ya está disponible.`);
+  }
+
   function elegir(equipo: Equipo) {
     setElegido(equipo);
     setPersona("");
@@ -104,7 +109,16 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
         </Boton>
       );
     }
-    return "";
+    return (
+      <Boton
+        desactivado={enviando}
+        alPulsar={() => {
+          devolver(e);
+        }}
+      >
+        Apuntar la devolución
+      </Boton>
+    );
   }
 
   return (

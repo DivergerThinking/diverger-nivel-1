@@ -136,6 +136,49 @@ describe("pantalla Mostrador de IT: prestar un equipo en el mostrador (HU-PRE-03
   });
 });
 
+describe("pantalla Mostrador de IT: apuntar la devolución de un equipo (HU-PRE-04)", () => {
+  const PRESTADO = { id: "eq-3", nombre: "Monitor 03", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" };
+
+  /** La lista con el Portátil 07 reservado y el Monitor 03 prestado y, para la devolución, la respuesta que se da. */
+  function apiConPrestado(devolucion: Response) {
+    const fetch = vi.fn((ruta: string) => Promise.resolve(ruta === "/api/equipos" ? respuesta([PORTATIL, PRESTADO]) : devolucion));
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("solo ofrece apuntar la devolución de los equipos prestados", async () => {
+    apiConPrestado(respuesta({}));
+    render(<Mostrador sesion={SESION} />);
+    await screen.findByText("Monitor 03");
+    expect(screen.getAllByRole("button", { name: "Apuntar la devolución" })).toHaveLength(1);
+  });
+
+  it("apunta la devolución con el token de la sesión y enseña el equipo disponible, sin persona ni devolución", async () => {
+    const fetch = apiConPrestado(respuesta({ id: "eq-3", nombre: "Monitor 03", estado: "disponible" }));
+    render(<Mostrador sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Apuntar la devolución" }));
+    expect((await screen.findByRole("status")).textContent).toContain("«Monitor 03» devuelto");
+    expect(screen.getByText("disponible")).toBeTruthy();
+    expect(screen.queryByText("luis.gomez@empresa.com")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apuntar la devolución" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Prestar" })).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+  });
+
+  it.each([
+    [409, "El equipo no está prestado"],
+    [403, "Solo IT puede hacer esto."],
+    [404, "No existe el equipo"],
+  ])("con un %i enseña «%s» tal cual y el equipo sigue prestado", async (status, mensaje) => {
+    apiConPrestado(respuesta({ error: mensaje }, status));
+    render(<Mostrador sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Apuntar la devolución" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.getByText("prestado")).toBeTruthy();
+    expect(screen.getByText("luis.gomez@empresa.com")).toBeTruthy();
+  });
+});
+
 describe("pantalla Mostrador de IT: quién la ve", () => {
   it("solo la ve quien puede leer los préstamos vencidos", async () => {
     const pantalla = pantallas.find((p) => p.id === "prestamos-mostrador");
