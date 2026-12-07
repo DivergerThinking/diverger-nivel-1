@@ -22,7 +22,11 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
     if (nombre === "") {
       return reply.code(400).send({ error: "Falta el nombre del equipo" });
     }
-    return reply.code(201).send(await darDeAlta(opciones.almacen, nombre));
+    const equipo = await darDeAlta(opciones.almacen, nombre);
+    if (!equipo) {
+      return reply.code(409).send({ error: "Ya hay un equipo con ese nombre" });
+    }
+    return reply.code(201).send(equipo);
   });
   return Promise.resolve();
 };

@@ -62,6 +62,38 @@ describe("POST /api/equipos (HU-ACC-02)", () => {
     await app.close();
   });
 
+  it("responde 409 si ya hay un equipo con ese nombre, sin distinguir mayúsculas ni espacios sobrantes", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = almacenEnMemoria();
+    const app = await crearApp(IT, almacen);
+    const primera = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "Portátil 07" } });
+    expect(primera.statusCode).toBe(201);
+    const repetida = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: " portátil 07 " } });
+    expect(repetida.statusCode).toBe(409);
+    expect(repetida.json()).toEqual({ error: "Ya hay un equipo con ese nombre" });
+    expect(await almacen.listar("equipos_equipos")).toHaveLength(1);
+    await app.close();
+  });
+
+  it("un nombre con «/» se da de alta y su repetición responde 409", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const app = await crearApp(IT, almacenEnMemoria());
+    const primera = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "Cable A/B" } });
+    expect(primera.statusCode).toBe(201);
+    const repetida = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "cable a/b" } });
+    expect(repetida.statusCode).toBe(409);
+    await app.close();
+  });
+
+  it("un nombre distinto sí se da de alta aunque el otro esté ya dado de alta", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const app = await crearApp(IT, almacenEnMemoria());
+    await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "Portátil 07" } });
+    const otro = await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "Portátil 08" } });
+    expect(otro.statusCode).toBe(201);
+    await app.close();
+  });
+
   it("pide el nombre a una cuenta de IT, también si es solo espacios", async () => {
     vi.stubEnv("CORREOS_IT", "it@empresa.com");
     const app = await crearApp(IT, almacenEnMemoria());
