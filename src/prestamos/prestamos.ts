@@ -12,6 +12,7 @@ export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const NO_PRESTADO = "El equipo no está prestado";
 export const SOLO_IT = "Solo IT puede hacer esto.";
 export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
@@ -144,6 +145,28 @@ export async function prestarEquipo(almacen: Almacen, idEquipo: string, cuerpo: 
     tx.guardar(ESTADOS, idEquipo, estado);
     tx.guardar(PRESTAMOS, idPrestamo, prestamo);
     return { tipo: "prestado", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion } };
+  });
+}
+
+export type ResultadoDevolucion =
+  | { tipo: "disponible"; equipo: EquipoConEstado }
+  | { tipo: "error"; status: 404 | 409; error: string };
+
+/**
+ * IT apunta la devolución de un equipo prestado: vuelve a estar disponible, sin persona ni fecha de devolución, y su
+ * préstamo del historial queda devuelto. Se lee y escribe en una transacción, así que dos devoluciones a la vez no
+ * cierran el préstamo dos veces (ADR 0001).
+ */
+export async function devolverEquipo(almacen: Almacen, idEquipo: string): Promise<ResultadoDevolucion> {
+  return almacen.transaccion(async (tx): Promise<ResultadoDevolucion> => {
+    const equipo = await obtenerEquipo(tx, idEquipo);
+    if (!equipo) return { tipo: "error", status: 404, error: NO_EXISTE };
+    const actual = await tx.obtener<EstadoEquipo>(ESTADOS, idEquipo);
+    if (actual?.estado !== "prestado") return { tipo: "error", status: 409, error: NO_PRESTADO };
+    const prestamo = await tx.obtener<Prestamo>(PRESTAMOS, actual.idPrestamo);
+    tx.borrar(ESTADOS, idEquipo);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies Prestamo);
+    return { tipo: "disponible", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "disponible" } };
   });
 }
 
