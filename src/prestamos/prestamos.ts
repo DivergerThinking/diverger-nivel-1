@@ -95,3 +95,20 @@ export async function solicitarEquipo(
   });
   return { id, nombre: equipo.nombre, ...situacion };
 }
+
+/**
+ * Entrega un equipo reservado: pasa a prestado con la misma persona y fecha de devolución de la solicitud (RQ.004).
+ * Leer que está reservado y escribir el préstamo van en la misma transacción, como en la solicitud (ADR 0001).
+ */
+export async function entregarEquipo(almacen: Almacen, id: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  const entrega = await almacen.transaccion(async (tx): Promise<Situacion> => {
+    const actual = await tx.obtener<Situacion>(SITUACIONES, id);
+    if (!actual || actual.estado !== "reservado") throw new ErrorDePrestamos(409, "El equipo no está reservado");
+    const prestado: Situacion = { estado: "prestado", persona: actual.persona, devolucion: actual.devolucion };
+    tx.guardar(SITUACIONES, id, prestado);
+    return prestado;
+  });
+  return { id, nombre: equipo.nombre, ...entrega };
+}

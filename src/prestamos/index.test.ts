@@ -1,11 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { crearServidor } from "../../app/server.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import type { Persona } from "../../lib/auth.js";
 import { rutas } from "./index.js";
 
+const IT: Persona = { email: "it@empresa.com", nombre: "IT" };
 const EMPLEADA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
-const PERSONAS = new Map<string, Persona>([["token-de-ana", EMPLEADA]]);
+const PERSONAS = new Map<string, Persona>([
+  ["token-de-it", IT],
+  ["token-de-ana", EMPLEADA],
+]);
+
+beforeEach(() => {
+  vi.stubEnv("CORREOS_IT", "it@empresa.com");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 async function servidor(almacen: Almacen = almacenEnMemoria()) {
   return crearServidor({
@@ -154,6 +166,71 @@ describe("POST /api/equipos/{id}/solicitud", () => {
       url: "/api/equipos/eq-1/solicitud",
       payload: { devolucion: "2099-11-20" },
     });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("POST /api/equipos/{id}/entrega", () => {
+  const CABECERAS_IT = { authorization: "Bearer token-de-it" };
+
+  /** Un equipo reservado por la empleada hasta 2099-11-20. */
+  async function almacenConReserva(): Promise<Almacen> {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "reservado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    return almacen;
+  }
+
+  it("responde 200 con el equipo prestado a la persona de la reserva", async () => {
+    const app = await servidor(await almacenConReserva());
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/eq-1/entrega", headers: CABECERAS_IT });
+    expect(respuesta.statusCode).toBe(200);
+    expect(cuerpoDe(respuesta)).toEqual({
+      id: "eq-1",
+      nombre: "Portátil 07",
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("responde 409 «El equipo no está reservado» si el equipo está disponible", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/eq-1/entrega", headers: CABECERAS_IT });
+    expect(respuesta.statusCode).toBe(409);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("responde 404 «No existe el equipo» si no existe", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/no-existe/entrega", headers: CABECERAS_IT });
+    expect(respuesta.statusCode).toBe(404);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("responde 403 con «Solo IT puede hacer esto.» a una cuenta que no está en CORREOS_IT, y no entrega el equipo", async () => {
+    const almacen = await almacenConReserva();
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/entrega",
+      headers: { authorization: "Bearer token-de-ana" },
+    });
+    expect(respuesta.statusCode).toBe(403);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener("prestamos_equipos", "eq-1")).toMatchObject({ estado: "reservado" });
+  });
+
+  it("responde 401 «Inicia sesión con Google.» sin token", async () => {
+    const app = await servidor(await almacenConReserva());
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/eq-1/entrega" });
     expect(respuesta.statusCode).toBe(401);
     expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
   });

@@ -3,7 +3,8 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import type { components } from "./api.gen.js";
-import { ErrorDePrestamos, listarEquiposConEstado, solicitarEquipo } from "./prestamos.js";
+import { esDeIT } from "./it.js";
+import { entregarEquipo, ErrorDePrestamos, listarEquiposConEstado, solicitarEquipo } from "./prestamos.js";
 
 type EquipoDelContrato = components["schemas"]["Equipo"];
 
@@ -28,6 +29,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       const reserva = await solicitarEquipo(almacen, request.params.id, persona.email, devolucion);
       const reservado: EquipoDelContrato = reserva;
       return await reply.code(201).send(reservado);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    if (!esDeIT(persona.email)) return reply.code(403).send({ error: "Solo IT puede hacer esto." });
+    try {
+      const entregado = await entregarEquipo(almacen, request.params.id);
+      const prestado: EquipoDelContrato = entregado;
+      return await reply.code(200).send(prestado);
     } catch (error) {
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;

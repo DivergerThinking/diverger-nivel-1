@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
-import { ErrorDePrestamos, hoyEnMadrid, listarEquiposConEstado, solicitarEquipo, validarDevolucion } from "./prestamos.js";
+import {
+  entregarEquipo,
+  ErrorDePrestamos,
+  hoyEnMadrid,
+  listarEquiposConEstado,
+  solicitarEquipo,
+  validarDevolucion,
+} from "./prestamos.js";
 
 /** El día que fija la prueba: los casos de fecha no dependen del día en que se ejecuta. */
 const HOY = "2026-12-09";
@@ -177,5 +184,51 @@ describe("solicitarEquipo", () => {
     await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
     const error = await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2026-02-30", HOY).catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 400, message: "La fecha de devolución no es válida" });
+  });
+});
+
+describe("entregarEquipo", () => {
+  it("pasa el equipo reservado a prestado, con la misma persona y fecha de devolución", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20");
+    expect(await entregarEquipo(almacen, "eq-1")).toEqual({
+      id: "eq-1",
+      nombre: "Portátil 07",
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    expect(await listarEquiposConEstado(almacen)).toEqual([
+      {
+        id: "eq-1",
+        nombre: "Portátil 07",
+        estado: "prestado",
+        persona: "ana.perez@empresa.com",
+        devolucion: "2099-11-20",
+      },
+    ]);
+  });
+
+  it("responde 409 «El equipo no está reservado» si el equipo está disponible", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const error = await entregarEquipo(almacen, "eq-1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ErrorDePrestamos);
+    expect(error).toMatchObject({ status: 409, message: "El equipo no está reservado" });
+  });
+
+  it("responde 409 «El equipo no está reservado» si el equipo ya está prestado", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20");
+    await entregarEquipo(almacen, "eq-1");
+    const error = await entregarEquipo(almacen, "eq-1").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 409, message: "El equipo no está reservado" });
+  });
+
+  it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
+    const error = await entregarEquipo(almacenEnMemoria(), "no-existe").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
   });
 });
