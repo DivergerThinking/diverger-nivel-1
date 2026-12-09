@@ -96,6 +96,30 @@ export async function entregarEquipo(almacen: Almacen, id: string): Promise<Equi
   });
 }
 
+/**
+ * Presta en el mostrador un equipo disponible a la persona hasta la fecha de devolución, que puede ser anterior a hoy.
+ * El estado y la línea del historial se escriben en una sola transacción: de dos peticiones a la vez sobre el mismo
+ * equipo (solicitudes o préstamos), una recibe 409.
+ */
+export async function prestarEquipo(almacen: Almacen, id: string, persona: unknown, devolucion: unknown): Promise<EquipoConEstado> {
+  if (typeof persona !== "string" || persona.trim() === "" || devolucion === undefined || devolucion === null || devolucion === "") {
+    throw new ErrorDePrestamos(400, "Faltan la persona o la fecha de devolución");
+  }
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+    throw new ErrorDePrestamos(400, "La fecha de devolución no es válida");
+  }
+  const quien = persona.trim();
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  return almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, id);
+    if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, "El equipo no está disponible");
+    tx.guardar(ESTADOS, id, { estado: "prestado", persona: quien, devolucion } satisfies DocumentoEstado);
+    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona: quien, devolucion, estado: "prestado", alta: new Date().toISOString() });
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: quien, devolucion };
+  });
+}
+
 /** Los equipos con su estado; un equipo sin documento de estado está disponible. */
 export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoConEstado[]> {
   const equipos = await listarEquipos(almacen);
