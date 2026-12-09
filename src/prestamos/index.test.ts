@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { crearServidor } from "../../app/server.js";
+import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
+import type { Persona } from "../../lib/auth.js";
+import { rutas } from "./index.js";
+
+const EMPLEADA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
+const PERSONAS = new Map<string, Persona>([["token-de-ana", EMPLEADA]]);
+
+async function servidor(almacen: Almacen = almacenEnMemoria()) {
+  return crearServidor({
+    googleClientId: "cliente-de-prueba",
+    verificarToken: (token) => Promise.resolve(PERSONAS.get(token) ?? null),
+    almacen,
+    contextos: [rutas],
+    logger: false,
+  });
+}
+
+/** El cuerpo de la respuesta, sin dar por bueno su formato. */
+function cuerpoDe(respuesta: { body: string }): unknown {
+  return JSON.parse(respuesta.body);
+}
+
+describe("GET /api/equipos", () => {
+  it("responde 200 con los equipos y su estado a una persona con sesión", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await almacen.guardar("equipos", "eq-2", { id: "eq-2", nombre: "Monitor 02" });
+    await almacen.guardar("prestamos_equipos", "eq-2", {
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos", headers: { authorization: "Bearer token-de-ana" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(cuerpoDe(respuesta)).toEqual([
+      { id: "eq-1", nombre: "Portátil 07", estado: "disponible" },
+      { id: "eq-2", nombre: "Monitor 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("responde 401 con «Inicia sesión con Google.» sin token de identidad", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+
+  it("responde 401 también con la ruta codificada /%61pi/equipos, que el router resuelve igual", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({ method: "GET", url: "/%61pi/equipos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
