@@ -9,7 +9,9 @@ import { rutas } from "./rutas.js";
 
 // Criterios de HU-MOS-01 sobre las rutas reales del contexto: IT presta en el mostrador.
 const IT: Persona = { email: "it@empresa.com", nombre: "IT" };
-const PERSONAS: Record<string, Persona> = { "token-it": IT };
+const EMPLEADO: Persona = { email: "luis.garcia@empresa.com", nombre: "Luis" };
+const OTRA_EMPLEADA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
+const PERSONAS: Record<string, Persona> = { "token-it": IT, "token-luis": EMPLEADO, "token-ana": OTRA_EMPLEADA };
 const verificarToken = (token: string) => Promise.resolve(PERSONAS[token] ?? null);
 
 let almacen: Almacen;
@@ -104,5 +106,25 @@ describe("POST /api/equipos/{id}/prestamo", () => {
     const respuesta = await prestar("no-existe", { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
     expect(respuesta.statusCode).toBe(404);
     expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("con una solicitud y un préstamo a la vez, uno gana y el otro recibe 409 (HU-SOL-02, criterio 2)", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const solicitud = app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/solicitud`,
+      headers: con("token-luis"),
+      payload: { devolucion: "2099-11-20" },
+    });
+    const [solicitudRespuesta, prestamoRespuesta] = await Promise.all([
+      solicitud,
+      prestar(id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }),
+    ]);
+    expect([solicitudRespuesta.statusCode, prestamoRespuesta.statusCode].sort()).toEqual([201, 409]);
+    const perdedora = solicitudRespuesta.statusCode === 409 ? solicitudRespuesta : prestamoRespuesta;
+    expect(perdedora.json()).toEqual({ error: "El equipo no está disponible" });
+    const equipos = await app.inject({ method: "GET", url: "/api/equipos", headers: con("token-it") });
+    const ganadora = solicitudRespuesta.statusCode === 201 ? solicitudRespuesta : prestamoRespuesta;
+    expect(equipos.json()).toEqual([expect.objectContaining({ id, persona: ganadora.json<{ persona: string }>().persona })]);
   });
 });

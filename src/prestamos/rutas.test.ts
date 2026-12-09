@@ -197,6 +197,11 @@ describe("POST /api/equipos/{id}/solicitud", () => {
     expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({
       devolucion: "2099-11-20",
     });
+    const equipos = await app.inject({ method: "GET", url: "/api/equipos", headers: con("token-luis") });
+    const ganadora = primera.statusCode === 201 ? primera : segunda;
+    expect(equipos.json()).toEqual([
+      expect.objectContaining({ id, estado: "reservado", persona: ganadora.json<{ persona: string }>().persona }),
+    ]);
   });
 });
 
