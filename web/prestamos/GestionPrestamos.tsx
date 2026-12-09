@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, Boton, EtiquetaEstado, Tabla, type Fila } from "../kit/index.js";
+import { Aviso, Boton, Campo, EtiquetaEstado, Formulario, Tabla, type Fila } from "../kit/index.js";
 
 interface Equipo {
   id: string;
@@ -23,13 +23,17 @@ const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message
 /**
  * IT ve los equipos con su estado, persona y fecha de devolución (GET /api/equipos) y, en cada uno, la acción que
  * corresponde a su estado: un equipo reservado lo entrega (POST /api/equipos/{id}/entrega) y pasa a prestado con la
- * misma persona y fecha. Si la API falla, su mensaje.
+ * misma persona y fecha; uno disponible lo presta en el mostrador a una persona con su fecha de devolución
+ * (POST /api/equipos/{id}/prestamo). Si la API falla, su mensaje.
  */
 export function GestionPrestamos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hecho, setHecho] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [aPrestar, setAPrestar] = useState<Equipo | null>(null);
+  const [persona, setPersona] = useState("");
+  const [devolucion, setDevolucion] = useState("");
 
   useEffect(() => {
     let vigente = true;
@@ -66,7 +70,45 @@ export function GestionPrestamos({ sesion }: { sesion: Sesion }) {
       });
   };
 
+  const elegirParaPrestar = (equipo: Equipo) => {
+    setAPrestar(equipo);
+    setPersona("");
+    setDevolucion("");
+    setError(null);
+    setHecho(null);
+  };
+
+  const prestar = () => {
+    if (!aPrestar) return;
+    setEnviando(true);
+    setError(null);
+    setHecho(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(aPrestar.id)}/prestamo`, { metodo: "POST", cuerpo: { persona, devolucion } })
+      .then((equipo) => {
+        actualizar(equipo);
+        setAPrestar(null);
+        setHecho(`«${equipo.nombre}» prestado a ${equipo.persona ?? ""} hasta el ${equipo.devolucion ?? ""}.`);
+      })
+      .catch((motivo: unknown) => {
+        setError(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setEnviando(false);
+      });
+  };
+
   const accion = (e: Equipo) => {
+    if (e.estado === "disponible") {
+      return (
+        <Boton
+          alPulsar={() => {
+            elegirParaPrestar(e);
+          }}
+        >
+          Prestar
+        </Boton>
+      );
+    }
     if (e.estado === "reservado") {
       return (
         <Boton
@@ -96,6 +138,22 @@ export function GestionPrestamos({ sesion }: { sesion: Sesion }) {
     <section aria-labelledby="prestamos-gestion">
       <h2 id="prestamos-gestion">Gestión de préstamos</h2>
       {equipos && <Tabla etiqueta="Gestión de préstamos" columnas={COLUMNAS} filas={filas} vacia="No hay equipos dados de alta." />}
+      {aPrestar && (
+        <Formulario etiqueta={`Prestar «${aPrestar.nombre}»`} alEnviar={prestar}>
+          <Campo etiqueta="Persona" tipo="email" valor={persona} alCambiar={setPersona} obligatorio />
+          <Campo etiqueta="Fecha de devolución" tipo="date" valor={devolucion} alCambiar={setDevolucion} obligatorio />
+          <Boton variante="primario" enviar desactivado={enviando}>
+            Confirmar el préstamo
+          </Boton>
+          <Boton
+            alPulsar={() => {
+              setAPrestar(null);
+            }}
+          >
+            Cancelar
+          </Boton>
+        </Formulario>
+      )}
       {hecho && <Aviso tipo="exito">{hecho}</Aviso>}
       {error && <Aviso tipo="error">{error}</Aviso>}
     </section>

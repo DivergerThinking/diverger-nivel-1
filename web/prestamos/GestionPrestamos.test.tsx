@@ -92,6 +92,66 @@ describe("pantalla Gestión de préstamos: entregar un equipo reservado (HU-PRE-
   });
 });
 
+describe("pantalla Gestión de préstamos: prestar un equipo en el mostrador (HU-PRE-03)", () => {
+  const MONITOR = { id: "mo-03", nombre: "Monitor 03", estado: "disponible" };
+
+  /** La lista de equipos con el «Monitor 03» disponible y, después, la respuesta del préstamo. */
+  function apiConMonitor(prestamo: Response) {
+    const fetch = vi.fn((ruta: string) => Promise.resolve(ruta === "/api/equipos" ? respuesta([MONITOR]) : prestamo));
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  async function prestar(persona: string, devolucion: string) {
+    await screen.findByText("Monitor 03");
+    fireEvent.click(within(fila("Monitor 03")).getByRole("button", { name: "Prestar" }));
+    fireEvent.change(screen.getByLabelText(/Persona/), { target: { value: persona } });
+    fireEvent.change(screen.getByLabelText(/Fecha de devolución/), { target: { value: devolucion } });
+    fireEvent.submit(screen.getByRole("form", { name: "Prestar «Monitor 03»" }));
+  }
+
+  it("presta el «Monitor 03» a ana.perez@empresa.com hasta el 2099-11-20 con el token de la sesión y lo enseña prestado", async () => {
+    const fetch = apiConMonitor(respuesta({ ...MONITOR, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, 201));
+    render(<GestionPrestamos sesion={SESION} />);
+    await prestar("ana.perez@empresa.com", "2099-11-20");
+    expect(await screen.findByText("«Monitor 03» prestado a ana.perez@empresa.com hasta el 2099-11-20.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/mo-03/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }),
+    });
+    const monitor = fila("Monitor 03");
+    expect(within(monitor).getByText("prestado")).toBeTruthy();
+    expect(within(monitor).getByText("ana.perez@empresa.com")).toBeTruthy();
+    expect(within(monitor).getByText("2099-11-20")).toBeTruthy();
+    expect(within(monitor).queryByRole("button", { name: "Prestar" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Prestar «Monitor 03»" })).toBeNull();
+  });
+
+  it("solo ofrece prestar los equipos disponibles", async () => {
+    apiCon([RESERVADO, MONITOR, { id: "pr-02", nombre: "Proyector 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }], respuesta({}));
+    render(<GestionPrestamos sesion={SESION} />);
+    await screen.findByText("Monitor 03");
+    expect(within(fila("Monitor 03")).getByRole("button", { name: "Prestar" })).toBeTruthy();
+    expect(within(fila("Portátil 07")).queryByRole("button", { name: "Prestar" })).toBeNull();
+    expect(within(fila("Proyector 02")).queryByRole("button", { name: "Prestar" })).toBeNull();
+  });
+
+  it.each([
+    [409, "El equipo no está disponible", "ana.perez@empresa.com", "2099-11-20"],
+    [400, "Faltan la persona o la fecha de devolución", "", "2099-11-20"],
+    [400, "La fecha de devolución no es válida", "ana.perez@empresa.com", "2026-02-30"],
+    [404, "No existe el equipo", "ana.perez@empresa.com", "2099-11-20"],
+    [403, "Solo IT puede hacer esto.", "ana.perez@empresa.com", "2099-11-20"],
+  ])("enseña tal cual el %i «%s» de la API", async (status, mensaje, persona, devolucion) => {
+    apiConMonitor(respuesta({ error: mensaje }, status));
+    render(<GestionPrestamos sesion={SESION} />);
+    await prestar(persona, devolucion);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(within(fila("Monitor 03")).getByText("disponible")).toBeTruthy();
+  });
+});
+
 describe("pantalla de gestión de préstamos en el contexto prestamos", () => {
   it("solo se enseña a quien puede leer los préstamos vencidos (IT)", async () => {
     const gestion = pantallas.find((p) => p.id === "prestamos-gestion");
