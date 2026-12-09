@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Equipos } from "./Equipos.js";
 import { pantallas } from "./index.js";
@@ -47,6 +47,54 @@ describe("pantalla Equipos (HU-ACC-01)", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<Equipos sesion={SESION} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+  });
+});
+
+describe("pantalla Equipos: ver los equipos y su estado (HU-ACC-02)", () => {
+  function fila(nombre: string): HTMLElement {
+    const encontrada = screen.getAllByRole("row").find((f) => f.textContent.includes(nombre));
+    if (!encontrada) throw new Error(`No hay fila para ${nombre}`);
+    return encontrada;
+  }
+
+  it("enseña el «Portátil 07» disponible sin persona ni devolución y el «Proyector 02» prestado a luis.gomez@empresa.com hasta el 2099-11-20", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        respuesta([
+          { id: "pc-07", nombre: "Portátil 07", estado: "disponible" },
+          { id: "pr-02", nombre: "Proyector 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+        ]),
+      ),
+    );
+    render(<Equipos sesion={SESION} />);
+    await screen.findByText("Portátil 07");
+    const portatil = fila("Portátil 07");
+    expect(within(portatil).getByText("disponible")).toBeTruthy();
+    expect(portatil.textContent).not.toContain("@");
+    expect(portatil.textContent).not.toContain("2099-11-20");
+    const proyector = fila("Proyector 02");
+    expect(within(proyector).getByText("prestado")).toBeTruthy();
+    expect(within(proyector).getByText("luis.gomez@empresa.com")).toBeTruthy();
+    expect(within(proyector).getByText("2099-11-20")).toBeTruthy();
+  });
+
+  it("enseña la persona y la fecha de devolución de un equipo reservado", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(respuesta([{ id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }])),
+    );
+    render(<Equipos sesion={SESION} />);
+    await screen.findByText("Portátil 07");
+    const portatil = fila("Portátil 07");
+    expect(within(portatil).getByText("reservado")).toBeTruthy();
+    expect(within(portatil).getByText("ana.perez@empresa.com")).toBeTruthy();
+    expect(within(portatil).getByText("2099-11-20")).toBeTruthy();
+  });
+
+  it("con la lista vacía de la API no enseña ninguna fila de equipo", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([])));
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("No hay equipos dados de alta.")).toBeTruthy();
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
   });
 });
 

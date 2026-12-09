@@ -90,6 +90,30 @@ describe("entrar con la cuenta de Google de la empresa (HU-ACC-01)", () => {
   });
 });
 
+describe("ver los equipos y su estado (HU-ACC-02)", () => {
+  it("un empleado recibe 200 con el «Portátil 07» disponible sin persona ni devolución y el «Proyector 02» prestado a luis.gomez@empresa.com hasta el 2099-11-20", async () => {
+    const portatil = await darDeAlta("Portátil 07");
+    const proyector = await darDeAlta("Proyector 02");
+    const prestado: EstadoEquipo = { idEquipo: proyector, estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20", idPrestamo: "p-1" };
+    await almacen.guardar(ESTADOS, proyector, prestado);
+    const respuesta = await pedir("/api/equipos", "token-ana");
+    expect(respuesta.statusCode).toBe(200);
+    const equipos = respuesta.json<Record<string, string>[]>();
+    expect(equipos).toEqual([
+      { id: portatil, nombre: "Portátil 07", estado: "disponible" },
+      { id: proyector, nombre: "Proyector 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+    expect(equipos[0]).not.toHaveProperty("persona");
+    expect(equipos[0]).not.toHaveProperty("devolucion");
+  });
+
+  it("sin ningún equipo dado de alta, un empleado recibe 200 con una lista vacía", async () => {
+    const respuesta = await pedir("/api/equipos", "token-ana");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+});
+
 describe("equiposConEstado", () => {
   it("sin equipos da una lista vacía", async () => {
     expect(await equiposConEstado(almacen)).toEqual([]);
