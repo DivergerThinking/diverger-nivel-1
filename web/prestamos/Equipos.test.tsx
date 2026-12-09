@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Equipos } from "./Equipos.js";
 import { pantallas } from "./index.js";
@@ -95,6 +95,71 @@ describe("pantalla Equipos: ver los equipos y su estado (HU-ACC-02)", () => {
     render(<Equipos sesion={SESION} />);
     expect(await screen.findByText("No hay equipos dados de alta.")).toBeTruthy();
     expect(screen.queryAllByRole("row")).toHaveLength(0);
+  });
+});
+
+describe("pantalla Equipos: pedir un equipo libre (HU-SOL-01)", () => {
+  const PORTATIL = { id: "pc-07", nombre: "Portátil 07", estado: "disponible" };
+
+  function fila(nombre: string): HTMLElement {
+    const encontrada = screen.getAllByRole("row").find((f) => f.textContent.includes(nombre));
+    if (!encontrada) throw new Error(`No hay fila para ${nombre}`);
+    return encontrada;
+  }
+
+  /** La lista de equipos con el «Portátil 07» disponible y, después, la respuesta de la solicitud. */
+  function api(solicitud: Response) {
+    const fetch = vi.fn((ruta: string) => Promise.resolve(ruta === "/api/equipos" ? respuesta([PORTATIL]) : solicitud));
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  async function pedir(devolucion: string) {
+    await screen.findByText("Portátil 07");
+    fireEvent.click(within(fila("Portátil 07")).getByRole("button", { name: "Pedir" }));
+    fireEvent.change(screen.getByLabelText(/Fecha de devolución/), { target: { value: devolucion } });
+    fireEvent.submit(screen.getByRole("form", { name: "Pedir «Portátil 07»" }));
+  }
+
+  it("pide el «Portátil 07» con el token de la sesión y la fecha, y lo enseña reservado a ana.perez@empresa.com hasta el 2099-11-20", async () => {
+    const fetch = api(respuesta({ ...PORTATIL, estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, 201));
+    render(<Equipos sesion={SESION} />);
+    await pedir("2099-11-20");
+    expect(await screen.findByText("«Portátil 07» reservado a tu nombre hasta el 2099-11-20.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pc-07/solicitud", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-ana", "content-type": "application/json" },
+      body: JSON.stringify({ devolucion: "2099-11-20" }),
+    });
+    const portatil = fila("Portátil 07");
+    expect(within(portatil).getByText("reservado")).toBeTruthy();
+    expect(within(portatil).getByText("ana.perez@empresa.com")).toBeTruthy();
+    expect(within(portatil).queryByRole("button", { name: "Pedir" })).toBeNull();
+  });
+
+  it("solo ofrece pedir los equipos disponibles", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        respuesta([PORTATIL, { id: "pr-02", nombre: "Proyector 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }]),
+      ),
+    );
+    render(<Equipos sesion={SESION} />);
+    await screen.findByText("Portátil 07");
+    expect(within(fila("Portátil 07")).getByRole("button", { name: "Pedir" })).toBeTruthy();
+    expect(within(fila("Proyector 02")).queryByRole("button", { name: "Pedir" })).toBeNull();
+  });
+
+  it.each([
+    [409, "El equipo no está disponible", "2099-11-20"],
+    [400, "La fecha de devolución no es válida", "2026-02-30"],
+    [400, "La fecha de devolución ya ha pasado", "2020-11-20"],
+    [400, "Falta la fecha de devolución", ""],
+    [404, "No existe el equipo", "2099-11-20"],
+  ])("enseña tal cual el %i «%s» de la API", async (status, mensaje, devolucion) => {
+    api(respuesta({ error: mensaje }, status));
+    render(<Equipos sesion={SESION} />);
+    await pedir(devolucion);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
   });
 });
 
