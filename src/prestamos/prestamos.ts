@@ -97,6 +97,28 @@ export async function entregarEquipo(almacen: Almacen, id: string): Promise<Equi
 }
 
 /**
+ * Apunta la devolución de un equipo prestado: vuelve a estar disponible, sin persona ni fecha. El estado y la línea
+ * «devuelto» del historial se escriben en una sola transacción.
+ */
+export async function devolverEquipo(almacen: Almacen, id: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  return almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, id);
+    if (actual?.estado !== "prestado") throw new ErrorDePrestamos(409, "El equipo no está prestado");
+    tx.guardar(ESTADOS, id, { estado: "disponible" } satisfies DocumentoEstado);
+    tx.guardar(HISTORIAL, randomUUID(), {
+      equipo: id,
+      persona: actual.persona,
+      devolucion: actual.devolucion,
+      estado: "devuelto",
+      alta: new Date().toISOString(),
+    });
+    return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
+  });
+}
+
+/**
  * Presta en el mostrador un equipo disponible a la persona hasta la fecha de devolución, que puede ser anterior a hoy.
  * El estado y la línea del historial se escriben en una sola transacción: de dos peticiones a la vez sobre el mismo
  * equipo (solicitudes o préstamos), una recibe 409.
