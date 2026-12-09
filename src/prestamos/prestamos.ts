@@ -1,6 +1,7 @@
 // Lógica interna del contexto: los demás contextos no pueden importar este fichero.
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 
 export type EstadoEquipo = "disponible" | "reservado" | "prestado";
 
@@ -20,6 +21,61 @@ interface DocumentoEstado {
 }
 
 const ESTADOS = "estadosEquipo";
+const HISTORIAL = "historialPrestamos";
+
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
+}
+
+/** El día de hoy en Madrid, como AAAA-MM-DD. */
+export function hoyEnMadrid(ahora: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(ahora);
+}
+
+/** Si el texto es una fecha AAAA-MM-DD que existe. */
+export function esFechaReal(texto: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+/**
+ * Reserva un equipo disponible a nombre de la persona hasta la fecha de devolución. El estado y la línea del historial
+ * se escriben en una sola transacción: de dos peticiones a la vez sobre el mismo equipo, una recibe 409.
+ */
+export async function solicitarEquipo(
+  almacen: Almacen,
+  id: string,
+  persona: string,
+  devolucion: unknown,
+  hoy: string,
+): Promise<EquipoConEstado> {
+  if (devolucion === undefined || devolucion === null || devolucion === "") {
+    throw new ErrorDePrestamos(400, "Falta la fecha de devolución");
+  }
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+    throw new ErrorDePrestamos(400, "La fecha de devolución no es válida");
+  }
+  if (devolucion < hoy) throw new ErrorDePrestamos(400, "La fecha de devolución ya ha pasado");
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  return almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, id);
+    if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, "El equipo no está disponible");
+    const documento: DocumentoEstado = { estado: "reservado", persona, devolucion };
+    tx.guardar(ESTADOS, id, documento);
+    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona, devolucion, estado: "reservado", alta: new Date().toISOString() });
+    return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+  });
+}
 
 /** Los equipos con su estado; un equipo sin documento de estado está disponible. */
 export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoConEstado[]> {
