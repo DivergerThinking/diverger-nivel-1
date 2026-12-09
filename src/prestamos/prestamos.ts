@@ -33,6 +33,14 @@ export class ErrorDePrestamos extends Error {
   }
 }
 
+let ultimaAlta = 0;
+
+/** La fecha de alta de una línea del historial: crece siempre, aunque dos líneas se escriban en el mismo milisegundo. */
+function marcaDeAlta(): string {
+  ultimaAlta = Math.max(Date.now(), ultimaAlta + 1);
+  return new Date(ultimaAlta).toISOString();
+}
+
 /** El día de hoy en Madrid, como AAAA-MM-DD. */
 export function hoyEnMadrid(ahora: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(ahora);
@@ -72,7 +80,7 @@ export async function solicitarEquipo(
     if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, "El equipo no está disponible");
     const documento: DocumentoEstado = { estado: "reservado", persona, devolucion };
     tx.guardar(ESTADOS, id, documento);
-    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona, devolucion, estado: "reservado", alta: new Date().toISOString() });
+    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona, devolucion, estado: "reservado", alta: marcaDeAlta() });
     return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
   });
 }
@@ -91,7 +99,7 @@ export async function entregarEquipo(almacen: Almacen, id: string): Promise<Equi
     }
     const { persona, devolucion } = actual;
     tx.guardar(ESTADOS, id, { estado: "prestado", persona, devolucion } satisfies DocumentoEstado);
-    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona, devolucion, estado: "prestado", alta: new Date().toISOString() });
+    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona, devolucion, estado: "prestado", alta: marcaDeAlta() });
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
   });
 }
@@ -112,7 +120,7 @@ export async function devolverEquipo(almacen: Almacen, id: string): Promise<Equi
       persona: actual.persona,
       devolucion: actual.devolucion,
       estado: "devuelto",
-      alta: new Date().toISOString(),
+      alta: marcaDeAlta(),
     });
     return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
   });
@@ -137,7 +145,7 @@ export async function prestarEquipo(almacen: Almacen, id: string, persona: unkno
     const actual = await tx.obtener<DocumentoEstado>(ESTADOS, id);
     if (actual && actual.estado !== "disponible") throw new ErrorDePrestamos(409, "El equipo no está disponible");
     tx.guardar(ESTADOS, id, { estado: "prestado", persona: quien, devolucion } satisfies DocumentoEstado);
-    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona: quien, devolucion, estado: "prestado", alta: new Date().toISOString() });
+    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona: quien, devolucion, estado: "prestado", alta: marcaDeAlta() });
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: quien, devolucion };
   });
 }
@@ -162,6 +170,27 @@ export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Pre
         : [],
     )
     .sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre));
+}
+
+export interface LineaHistorial {
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+}
+
+interface DocumentoHistorial extends LineaHistorial {
+  equipo: string;
+  alta: string;
+}
+
+/** El historial de un equipo, del más reciente al más antiguo; 404 si el equipo no existe. */
+export async function listarHistorial(almacen: Almacen, id: string): Promise<LineaHistorial[]> {
+  if (!(await obtenerEquipo(almacen, id))) throw new ErrorDePrestamos(404, "No existe el equipo");
+  const lineas = await almacen.listar<DocumentoHistorial>(HISTORIAL);
+  return lineas
+    .filter((linea) => linea.equipo === id)
+    .sort((a, b) => b.alta.localeCompare(a.alta))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
 
 /** Los equipos con su estado; un equipo sin documento de estado está disponible. */
