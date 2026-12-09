@@ -36,4 +36,13 @@ describe("pantallas de préstamos", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta([], 200)));
     expect(await vencidos.visible(SESION)).toBe(true);
   });
+
+  it("el historial de un equipo solo se enseña a quien puede leer los préstamos vencidos (solo IT)", async () => {
+    const historial = pantallas.find((p) => p.id === "prestamos-historial");
+    if (!historial?.visible) throw new Error("El historial no tiene su comprobación de visibilidad.");
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Solo IT puede hacer esto." }, 403)));
+    expect(await historial.visible(SESION)).toBe(false);
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([], 200)));
+    expect(await historial.visible(SESION)).toBe(true);
+  });
 });

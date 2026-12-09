@@ -134,9 +134,10 @@ describe("operaciones de IT de préstamos: 403 a un empleado y el equipo no camb
 });
 
 describe("operaciones de IT de préstamos: IT pasa la guardia", () => {
-  it("una cuenta de IT no recibe 403 en las operaciones que aún no están construidas", async () => {
+  it("una cuenta de IT pasa la guardia del historial y ve un equipo sin préstamos como una lista vacía", async () => {
     const id = await darDeAlta("Portátil 07");
     const respuesta = await app.inject({ method: "GET", url: `/api/equipos/${id}/historial`, headers: con("token-it") });
-    expect(respuesta.statusCode).toBe(501);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 // Pantallas del contexto «prestamos» (ADR 0053 del harness): las que describe spec/contextos/prestamos/pantallas.md.
 import { siPuedeLlamar, type Pantalla, type Sesion } from "../pantallas.js";
 import { GestionIT } from "./GestionIT.js";
+import { HistorialEquipo } from "./HistorialEquipo.js";
 import { ListaEquipos } from "./ListaEquipos.js";
 import { Vencidos } from "./Vencidos.js";
 
@@ -24,6 +25,13 @@ export const pantallas: Pantalla[] = [
     id: "prestamos-vencidos",
     titulo: "Vencidos",
     Componente: Vencidos,
+    visible: siPuedeLlamar("/api/prestamos/vencidos"),
+  },
+  // Solo IT: el historial de un equipo responde 403 a quien no es de IT (HU-ACC-02, HU-SEG-02).
+  {
+    id: "prestamos-historial",
+    titulo: "Historial",
+    Componente: HistorialEquipo,
     visible: siPuedeLlamar("/api/prestamos/vencidos"),
   },
 ];
