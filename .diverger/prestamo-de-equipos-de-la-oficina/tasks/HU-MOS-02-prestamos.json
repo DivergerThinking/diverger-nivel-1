@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-MOS-02-prestamos",
   "title": "Préstamos: apuntar la devolución de un equipo (HU-MOS-02)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-MOS-02",
   "context": "prestamos",
   "modules": ["src/prestamos", "web/prestamos"],

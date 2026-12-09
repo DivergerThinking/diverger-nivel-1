@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
 import { Aviso, EtiquetaEstado, Tabla, type Fila } from "../kit/index.js";
+import { DevolverEquipo } from "./DevolverEquipo.js";
 import { EntregarEquipo } from "./EntregarEquipo.js";
 import { PedirEquipo } from "./PedirEquipo.js";
 import { PrestarEquipo } from "./PrestarEquipo.js";
@@ -41,18 +42,21 @@ function filaDe(equipo: EquipoDeLaLista): Fila {
  * Enseña los equipos con GET /api/equipos: su estado y, si están reservados o prestados, la persona y la fecha de
  * devolución. Con `conPedir`, debajo enseña el formulario para pedir uno de los disponibles (HU-SOL-01); con `conPrestar`, el
  * de prestar uno de los disponibles en el mostrador (HU-MOS-01); con `conEntregar`, el de entregar uno de los reservados
- * (HU-SOL-03). Si la API falla, enseña su mensaje tal cual con el Aviso del sistema de diseño (web/kit/, ADR 0058 del harness).
+ * (HU-SOL-03); con `conDevolver`, el de apuntar la devolución de uno de los prestados (HU-MOS-02). Si la API falla, enseña su
+ * mensaje tal cual con el Aviso del sistema de diseño (web/kit/, ADR 0058 del harness).
  */
 export function ListaEquipos({
   sesion,
   conPedir = false,
   conPrestar = false,
   conEntregar = false,
+  conDevolver = false,
 }: {
   sesion: Sesion;
   conPedir?: boolean;
   conPrestar?: boolean;
   conEntregar?: boolean;
+  conDevolver?: boolean;
 }) {
   const [equipos, setEquipos] = useState<EquipoDeLaLista[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +102,13 @@ export function ListaEquipos({
           sesion={sesion}
           reservados={equipos.filter((equipo) => equipo.estado === "reservado")}
           alEntregar={cargar}
+        />
+      )}
+      {conDevolver && equipos && (
+        <DevolverEquipo
+          sesion={sesion}
+          prestados={equipos.filter((equipo) => equipo.estado === "prestado")}
+          alDevolver={cargar}
         />
       )}
     </section>

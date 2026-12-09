@@ -6,7 +6,15 @@ import type { OpcionesContexto } from "../../lib/datos.js";
 import type { components } from "./api.gen.js";
 import { esFechaReal } from "./fechas.js";
 import { soloIT } from "./it.js";
-import { entregarEquipo, equiposConEstado, hoyEnMadrid, listarVencidos, prestarEquipo, solicitarEquipo } from "./prestamos.js";
+import {
+  devolverEquipo,
+  entregarEquipo,
+  equiposConEstado,
+  hoyEnMadrid,
+  listarVencidos,
+  prestarEquipo,
+  solicitarEquipo,
+} from "./prestamos.js";
 
 type Solicitud = components["schemas"]["Solicitud"];
 type PrestamoMostrador = components["schemas"]["PrestamoMostrador"];
@@ -70,10 +78,20 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
     return reply.code(201).send(resultado.equipo);
   });
 
-  // Lo que queda por construir (apuntar la devolución y el historial) ya comprueba que la cuenta es de IT. Lo que hace lo
-  // añaden sus historias; hasta entonces, responde 501.
+  // Apuntar la devolución (HU-MOS-02): el equipo prestado vuelve a estar disponible. Solo IT (la guardia soloIT).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", { preHandler: soloIT }, async (request, reply) => {
+    const resultado = await devolverEquipo(opciones.almacen, request.params.id);
+    if (!resultado.ok) {
+      return resultado.motivo === "no-existe"
+        ? reply.code(404).send({ error: "No existe el equipo" })
+        : reply.code(409).send({ error: "El equipo no está prestado" });
+    }
+    return resultado.equipo;
+  });
+
+  // Lo que queda por construir (el historial) ya comprueba que la cuenta es de IT. Lo que hace lo añade su historia; hasta
+  // entonces, responde 501.
   const pendiente = { error: "Esta operación todavía no está disponible." };
-  app.post("/api/equipos/:id/devolucion", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
   app.get("/api/equipos/:id/historial", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
 
   return Promise.resolve();

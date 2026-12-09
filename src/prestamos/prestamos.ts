@@ -20,6 +20,9 @@ export type ResultadoSolicitud = { ok: true; equipo: EquipoConEstado } | { ok: f
 /** El resultado de entregar un equipo: el equipo prestado, o por qué no se ha podido (HU-SOL-03). */
 export type ResultadoEntrega = { ok: true; equipo: EquipoConEstado } | { ok: false; motivo: "no-existe" | "no-reservado" };
 
+/** El resultado de apuntar la devolución: el equipo disponible, o por qué no se ha podido (HU-MOS-02). */
+export type ResultadoDevolucion = { ok: true; equipo: EquipoConEstado } | { ok: false; motivo: "no-existe" | "no-prestado" };
+
 const PRESTAMOS_ACTIVOS = "prestamos_prestamosActivos";
 
 /** Todos los equipos con su estado: disponible si no tienen préstamo activo; si no, el de su préstamo. */
@@ -81,6 +84,21 @@ export async function entregarEquipo(almacen: Almacen, id: string): Promise<Resu
     const entregado: PrestamoActivo = { ...prestamo, estado: "prestado" };
     tx.guardar(PRESTAMOS_ACTIVOS, id, entregado);
     return { ok: true, equipo: { id, nombre: equipo.nombre, ...entregado } };
+  });
+}
+
+/**
+ * Apunta la devolución de un equipo prestado: se borra su préstamo activo y vuelve a estar disponible, sin persona ni fecha
+ * (HU-MOS-02). Se comprueba dentro de la transacción que sigue prestado, para que no se apunte dos veces.
+ */
+export async function devolverEquipo(almacen: Almacen, id: string): Promise<ResultadoDevolucion> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) return { ok: false, motivo: "no-existe" };
+  return almacen.transaccion<ResultadoDevolucion>(async (tx) => {
+    const prestamo = await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, id);
+    if (prestamo?.estado !== "prestado") return { ok: false, motivo: "no-prestado" };
+    tx.borrar(PRESTAMOS_ACTIVOS, id);
+    return { ok: true, equipo: { id, nombre: equipo.nombre, estado: "disponible" } };
   });
 }
 
