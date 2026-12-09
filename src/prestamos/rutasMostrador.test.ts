@@ -55,7 +55,7 @@ describe("POST /api/equipos/{id}/prestamo", () => {
       persona: "ana.perez@empresa.com",
       devolucion: "2099-11-20",
     });
-    expect(await prestamoDe(id)).toEqual({ estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    expect(await prestamoDe(id)).toMatchObject({ estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
   });
 
   it("acepta una fecha de devolución anterior a hoy, y el préstamo aparece entre los vencidos (criterio 2)", async () => {

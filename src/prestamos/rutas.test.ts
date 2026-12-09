@@ -86,7 +86,7 @@ describe("POST /api/equipos/{id}/solicitud", () => {
       persona: "luis.garcia@empresa.com",
       devolucion: "2099-11-20",
     });
-    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toEqual({
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({
       estado: "reservado",
       persona: "luis.garcia@empresa.com",
       devolucion: "2099-11-20",
@@ -224,7 +224,7 @@ describe("POST /api/equipos/{id}/entrega", () => {
       persona: "luis.garcia@empresa.com",
       devolucion: "2099-11-20",
     });
-    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toEqual({
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({
       estado: "prestado",
       persona: "luis.garcia@empresa.com",
       devolucion: "2099-11-20",

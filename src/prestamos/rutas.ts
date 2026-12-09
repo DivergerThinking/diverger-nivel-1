@@ -10,6 +10,7 @@ import {
   devolverEquipo,
   entregarEquipo,
   equiposConEstado,
+  historialDeEquipo,
   hoyEnMadrid,
   listarVencidos,
   prestarEquipo,
@@ -89,10 +90,12 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
     return resultado.equipo;
   });
 
-  // Lo que queda por construir (el historial) ya comprueba que la cuenta es de IT. Lo que hace lo añade su historia; hasta
-  // entonces, responde 501.
-  const pendiente = { error: "Esta operación todavía no está disponible." };
-  app.get("/api/equipos/:id/historial", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
+  // Consultar el historial de un equipo (HU-SEG-02): sus préstamos, del más reciente al más antiguo. Solo IT (la guardia soloIT).
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", { preHandler: soloIT }, async (request, reply) => {
+    const resultado = await historialDeEquipo(opciones.almacen, request.params.id);
+    if (!resultado.ok) return reply.code(404).send({ error: "No existe el equipo" });
+    return resultado.entradas;
+  });
 
   return Promise.resolve();
 };
