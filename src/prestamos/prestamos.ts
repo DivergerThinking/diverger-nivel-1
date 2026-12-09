@@ -142,6 +142,28 @@ export async function prestarEquipo(almacen: Almacen, id: string, persona: unkno
   });
 }
 
+export interface PrestamoVencido {
+  id: string;
+  nombre: string;
+  persona: string;
+  devolucion: string;
+}
+
+/**
+ * Los préstamos vencidos: equipos prestados cuya fecha de devolución es anterior a hoy, del más antiguo al más
+ * reciente. Un equipo reservado no cuenta, y el día de la devolución todavía no está vencido.
+ */
+export async function listarVencidos(almacen: Almacen, hoy: string): Promise<PrestamoVencido[]> {
+  const equipos = await listarEquiposConEstado(almacen);
+  return equipos
+    .flatMap((e): PrestamoVencido[] =>
+      e.estado === "prestado" && e.persona !== undefined && e.devolucion !== undefined && e.devolucion < hoy
+        ? [{ id: e.id, nombre: e.nombre, persona: e.persona, devolucion: e.devolucion }]
+        : [],
+    )
+    .sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre));
+}
+
 /** Los equipos con su estado; un equipo sin documento de estado está disponible. */
 export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoConEstado[]> {
   const equipos = await listarEquipos(almacen);
