@@ -4,7 +4,7 @@ import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
-import { ESTADOS, PRESTAMOS, equiposConEstado, esCuentaDeIt, esFechaReal, hoyEnMadrid, prestarEquipo, solicitarEquipo, type EstadoEquipo, type Prestamo } from "./prestamos.js";
+import { ESTADOS, PRESTAMOS, equiposConEstado, esCuentaDeIt, esFechaReal, hoyEnMadrid, listarVencidos, prestarEquipo, solicitarEquipo, type EstadoEquipo, type Prestamo } from "./prestamos.js";
 import { rutas } from "./index.js";
 
 /** Lo que Google diría de cada token: para qué cliente OAuth se emitió, el correo y si está verificado. */
@@ -490,6 +490,72 @@ describe("apuntar la devolución de un equipo (HU-PRE-04)", () => {
   it("sin token responde 401 «Inicia sesión con Google.»", async () => {
     const portatil = await prestarAAna();
     const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/devolucion` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("ver los préstamos vencidos (HU-SEG-01)", () => {
+  // 2026-12-09 en Madrid: a las 23:30 UTC del día 8 ya es día 9 en Madrid (UTC+1 en invierno).
+  const HOY_EN_MADRID = new Date("2026-12-08T23:30:00Z");
+
+  async function prestarHasta(nombre: string, persona: string, devolucion: string): Promise<string> {
+    const id = await darDeAlta(nombre);
+    const estado: EstadoEquipo = { idEquipo: id, estado: "prestado", persona, devolucion, idPrestamo: `p-${id}` };
+    await almacen.guardar(ESTADOS, id, estado);
+    return id;
+  }
+
+  it("con hoy 2026-12-09 en Madrid da el «Monitor 03» y después el «Portátil 07», con id, nombre, persona y devolución, y sin el «Proyector 02»", async () => {
+    const portatil = await prestarHasta("Portátil 07", "ana.perez@empresa.com", "2026-12-01");
+    const monitor = await prestarHasta("Monitor 03", "luis.gomez@empresa.com", "2026-11-20");
+    await prestarHasta("Proyector 02", "ana.perez@empresa.com", "2099-11-20");
+    expect(await listarVencidos(almacen, HOY_EN_MADRID)).toEqual([
+      { id: monitor, nombre: "Monitor 03", persona: "luis.gomez@empresa.com", devolucion: "2026-11-20" },
+      { id: portatil, nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2026-12-01" },
+    ]);
+  });
+
+  it("con hoy 2026-12-09 en Madrid, el «Portátil 07» prestado hasta el 2026-12-09 no aparece en la lista", async () => {
+    await prestarHasta("Portátil 07", "ana.perez@empresa.com", "2026-12-09");
+    expect(await listarVencidos(almacen, HOY_EN_MADRID)).toEqual([]);
+  });
+
+  it("un equipo solo reservado con la fecha pasada no es un préstamo vencido", async () => {
+    const portatil = await darDeAlta("Portátil 07");
+    const reservado: EstadoEquipo = { idEquipo: portatil, estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2020-11-20", idPrestamo: "p-1" };
+    await almacen.guardar(ESTADOS, portatil, reservado);
+    expect(await listarVencidos(almacen, HOY_EN_MADRID)).toEqual([]);
+  });
+
+  it("un técnico de IT consulta GET /api/prestamos/vencidos y recibe 200 con los vencidos del más antiguo al más reciente, sin los que vencen en 2099", async () => {
+    const portatil = await prestarHasta("Portátil 07", "ana.perez@empresa.com", "2020-12-01");
+    const monitor = await prestarHasta("Monitor 03", "luis.gomez@empresa.com", "2020-11-20");
+    await prestarHasta("Proyector 02", "ana.perez@empresa.com", "2099-11-20");
+    const respuesta = await pedir("/api/prestamos/vencidos", "token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: monitor, nombre: "Monitor 03", persona: "luis.gomez@empresa.com", devolucion: "2020-11-20" },
+      { id: portatil, nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2020-12-01" },
+    ]);
+  });
+
+  it("un préstamo de hoy en Madrid no aparece en GET /api/prestamos/vencidos", async () => {
+    await prestarHasta("Portátil 07", "ana.perez@empresa.com", hoyEnMadrid(new Date()));
+    const respuesta = await pedir("/api/prestamos/vencidos", "token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 «Solo IT puede hacer esto.»", async () => {
+    await prestarHasta("Portátil 07", "ana.perez@empresa.com", "2020-12-01");
+    const respuesta = await pedir("/api/prestamos/vencidos", "token-ana");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin token responde 401 «Inicia sesión con Google.»", async () => {
+    const respuesta = await pedir("/api/prestamos/vencidos");
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });

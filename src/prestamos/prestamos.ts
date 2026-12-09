@@ -5,6 +5,7 @@ import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
+export type Vencido = components["schemas"]["Vencido"];
 
 export const FALTA_FECHA = "Falta la fecha de devolución";
 export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
@@ -185,6 +186,20 @@ function devolucionDelCuerpo(cuerpo: unknown): unknown {
   if (devolucion === undefined || devolucion === null) return undefined;
   if (typeof devolucion === "string") return devolucion.trim() === "" ? undefined : devolucion.trim();
   return devolucion;
+}
+
+/**
+ * Los préstamos vencidos: los equipos prestados (no los solo reservados) cuya fecha de devolución es anterior a hoy en
+ * Madrid, del más antiguo al más reciente. Uno que se devuelve hoy aún no ha vencido.
+ */
+export async function listarVencidos(almacen: Pick<Almacen, "listar">, ahora: Date): Promise<Vencido[]> {
+  const hoy = hoyEnMadrid(ahora);
+  const [equipos, estados] = await Promise.all([listarEquipos(almacen), almacen.listar<EstadoEquipo>(ESTADOS)]);
+  const nombres = new Map(equipos.map((e) => [e.id, e.nombre]));
+  return estados
+    .filter((e) => e.estado === "prestado" && e.devolucion < hoy && nombres.has(e.idEquipo))
+    .map((e): Vencido => ({ id: e.idEquipo, nombre: nombres.get(e.idEquipo) ?? "", persona: e.persona, devolucion: e.devolucion }))
+    .sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre));
 }
 
 /** Todos los equipos con su estado; los reservados o prestados, también con la persona y la fecha de devolución. */
