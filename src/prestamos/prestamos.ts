@@ -11,6 +11,18 @@ export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
+export const NO_RESERVADO = "El equipo no está reservado";
+export const SOLO_IT = "Solo IT puede hacer esto.";
+
+/** Si el correo es de una cuenta de IT: está en CORREOS_IT (separados por comas), sin distinguir mayúsculas. */
+export function esCuentaDeIt(email: string, correosIt: string | undefined): boolean {
+  const correo = email.trim().toLowerCase();
+  if (!correo) return false;
+  return (correosIt ?? "")
+    .split(",")
+    .map((c) => c.trim().toLowerCase())
+    .some((c) => c === correo);
+}
 
 /**
  * Colecciones del contexto (ADR 0001): el estado de cada equipo, con su id como clave, y los préstamos del historial.
@@ -80,6 +92,28 @@ export async function solicitarEquipo(almacen: Almacen, idEquipo: string, person
     tx.guardar(ESTADOS, idEquipo, estado);
     tx.guardar(PRESTAMOS, idPrestamo, prestamo);
     return { tipo: "reservado", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion } };
+  });
+}
+
+export type ResultadoEntrega =
+  | { tipo: "prestado"; equipo: EquipoConEstado }
+  | { tipo: "error"; status: 404 | 409; error: string };
+
+/**
+ * IT entrega el equipo reservado: pasa a prestado con la misma persona y fecha de devolución, y su préstamo del
+ * historial también. Se lee y escribe en una transacción, así que dos entregas a la vez no cambian el estado dos veces.
+ */
+export async function entregarEquipo(almacen: Almacen, idEquipo: string): Promise<ResultadoEntrega> {
+  return almacen.transaccion(async (tx): Promise<ResultadoEntrega> => {
+    const equipo = await obtenerEquipo(tx, idEquipo);
+    if (!equipo) return { tipo: "error", status: 404, error: NO_EXISTE };
+    const actual = await tx.obtener<EstadoEquipo>(ESTADOS, idEquipo);
+    if (actual?.estado !== "reservado") return { tipo: "error", status: 409, error: NO_RESERVADO };
+    const prestamo = await tx.obtener<Prestamo>(PRESTAMOS, actual.idPrestamo);
+    const { persona, devolucion } = actual;
+    tx.guardar(ESTADOS, idEquipo, { ...actual, estado: "prestado" } satisfies EstadoEquipo);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
+    return { tipo: "prestado", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion } };
   });
 }
 

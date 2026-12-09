@@ -4,7 +4,7 @@ import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
-import { ESTADOS, PRESTAMOS, equiposConEstado, esFechaReal, hoyEnMadrid, solicitarEquipo, type EstadoEquipo, type Prestamo } from "./prestamos.js";
+import { ESTADOS, PRESTAMOS, equiposConEstado, esCuentaDeIt, esFechaReal, hoyEnMadrid, solicitarEquipo, type EstadoEquipo, type Prestamo } from "./prestamos.js";
 import { rutas } from "./index.js";
 
 /** Lo que Google diría de cada token: para qué cliente OAuth se emitió, el correo y si está verificado. */
@@ -208,6 +208,91 @@ describe("pedir un equipo libre (HU-SOL-01)", () => {
     const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, payload: { devolucion: "2099-11-20" } });
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("entregar un equipo reservado (HU-PRE-02)", () => {
+  function entregar(id: string, token: string) {
+    return app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: `Bearer ${token}` } });
+  }
+
+  async function reservarAAna(): Promise<string> {
+    const portatil = await darDeAlta("Portátil 07");
+    const reserva = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${portatil}/solicitud`,
+      headers: { authorization: "Bearer token-ana" },
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(reserva.statusCode).toBe(201);
+    return portatil;
+  }
+
+  it("con el «Portátil 07» reservado a ana.perez@empresa.com hasta el 2099-11-20, IT lo entrega y recibe 200 con el equipo prestado a ella hasta esa fecha", async () => {
+    const portatil = await reservarAAna();
+    const respuesta = await entregar(portatil, "token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id: portatil, nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const equipos = await pedir("/api/equipos", "token-ana");
+    expect(equipos.json()).toEqual([{ id: portatil, nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }]);
+    const prestamos = await almacen.listar<Prestamo>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ idEquipo: portatil, persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "prestado" });
+  });
+
+  it("con el «Portátil 07» disponible, IT recibe 409 «El equipo no está reservado»", async () => {
+    const portatil = await darDeAlta("Portátil 07");
+    const respuesta = await entregar(portatil, "token-it");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect(await almacen.obtener(ESTADOS, portatil)).toBeUndefined();
+  });
+
+  it("con el «Portátil 07» ya prestado, IT recibe 409 «El equipo no está reservado»", async () => {
+    const portatil = await reservarAAna();
+    expect((await entregar(portatil, "token-it")).statusCode).toBe(200);
+    const respuesta = await entregar(portatil, "token-it");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("sin ningún equipo con el id indicado, IT recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await entregar("no-existe", "token-it");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+    expect(await almacen.listar(ESTADOS)).toEqual([]);
+  });
+
+  it("ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 «Solo IT puede hacer esto.» y el equipo sigue reservado", async () => {
+    const portatil = await reservarAAna();
+    const respuesta = await entregar(portatil, "token-ana");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener<EstadoEquipo>(ESTADOS, portatil)).toMatchObject({ estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    expect((await almacen.listar<Prestamo>(PRESTAMOS))[0]?.estado).toBe("reservado");
+  });
+
+  it("reconoce la cuenta de IT sin distinguir mayúsculas en CORREOS_IT", async () => {
+    vi.stubEnv("CORREOS_IT", "otra@empresa.com, TECNICO@Empresa.com");
+    const portatil = await reservarAAna();
+    expect((await entregar(portatil, "token-it")).statusCode).toBe(200);
+  });
+
+  it("sin token responde 401 «Inicia sesión con Google.»", async () => {
+    const portatil = await reservarAAna();
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/entrega` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("esCuentaDeIt", () => {
+  it("solo acepta los correos de CORREOS_IT, sin distinguir mayúsculas ni espacios", () => {
+    expect(esCuentaDeIt("tecnico@empresa.com", "tecnico@empresa.com")).toBe(true);
+    expect(esCuentaDeIt("Tecnico@Empresa.com", " otra@empresa.com , TECNICO@empresa.com")).toBe(true);
+    expect(esCuentaDeIt("ana.perez@empresa.com", "tecnico@empresa.com")).toBe(false);
+    expect(esCuentaDeIt("", "tecnico@empresa.com")).toBe(false);
+    expect(esCuentaDeIt("tecnico@empresa.com", undefined)).toBe(false);
   });
 });
 
