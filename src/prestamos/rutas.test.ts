@@ -136,6 +136,43 @@ describe("POST /api/equipos/{id}/solicitud", () => {
     expect(await almacen.obtener("prestamos_prestamosActivos", id)).toBeUndefined();
   });
 
+  describe("con el día de hoy fijado en Madrid", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("acepta la fecha de hoy y reserva el equipo con ella", async () => {
+      vi.setSystemTime(new Date("2026-12-09T10:00:00Z"));
+      const id = await darDeAlta("Portátil 07");
+      const respuesta = await pedir(id, { devolucion: "2026-12-09" });
+      expect(respuesta.statusCode).toBe(201);
+      expect(respuesta.json()).toMatchObject({ estado: "reservado", devolucion: "2026-12-09" });
+    });
+
+    it("rechaza el día anterior a hoy", async () => {
+      vi.setSystemTime(new Date("2026-12-09T10:00:00Z"));
+      const id = await darDeAlta("Portátil 07");
+      const respuesta = await pedir(id, { devolucion: "2026-12-08" });
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    });
+
+    it("cuenta el día con la hora de Madrid, no la de UTC", async () => {
+      // 2026-12-08 23:30 UTC son las 00:30 del 9 de diciembre en Madrid: ya es hoy el 9.
+      vi.setSystemTime(new Date("2026-12-08T23:30:00Z"));
+      const id = await darDeAlta("Portátil 07");
+      expect((await pedir(id, { devolucion: "2026-12-09" })).statusCode).toBe(201);
+      const otroId = await darDeAlta("Monitor 03");
+      const pasada = await pedir(otroId, { devolucion: "2026-12-08" });
+      expect(pasada.statusCode).toBe(400);
+      expect(pasada.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    });
+  });
+
   it("responde 401 sin token y no reserva nada", async () => {
     const id = await darDeAlta("Portátil 07");
     const respuesta = await app.inject({
