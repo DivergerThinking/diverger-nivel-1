@@ -1,7 +1,7 @@
 // Lógica interna del contexto «prestamos»: el préstamo activo de cada equipo (ADR 0001). Los demás contextos no pueden
 // importar este fichero: lo que usan sale por index.ts.
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 type EquipoConEstado = components["schemas"]["Equipo"];
@@ -13,6 +13,9 @@ export interface PrestamoActivo {
   persona: string;
   devolucion: string;
 }
+
+/** El resultado de pedir un equipo: el equipo reservado, o por qué no se ha podido (HU-SOL-01). */
+export type ResultadoSolicitud = { ok: true; equipo: EquipoConEstado } | { ok: false; motivo: "no-existe" | "no-disponible" };
 
 const PRESTAMOS_ACTIVOS = "prestamos_prestamosActivos";
 
@@ -32,6 +35,22 @@ export async function equiposConEstado(almacen: Almacen): Promise<EquipoConEstad
       };
     }),
   );
+}
+
+/**
+ * Reserva un equipo disponible a nombre de quien lo pide, hasta que IT lo entrega (HU-SOL-01). El documento del préstamo
+ * activo tiene como id el del equipo y se comprueba dentro de la transacción: si ya existe, el equipo no está disponible
+ * (ADR 0001).
+ */
+export async function solicitarEquipo(almacen: Almacen, id: string, persona: string, devolucion: string): Promise<ResultadoSolicitud> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) return { ok: false, motivo: "no-existe" };
+  return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
+    if (await tx.obtener(PRESTAMOS_ACTIVOS, id)) return { ok: false, motivo: "no-disponible" };
+    const prestamo: PrestamoActivo = { estado: "reservado", persona, devolucion };
+    tx.guardar(PRESTAMOS_ACTIVOS, id, prestamo);
+    return { ok: true, equipo: { id, nombre: equipo.nombre, ...prestamo } };
+  });
 }
 
 /** La fecha de hoy en Madrid como AAAA-MM-DD, para comparar con las fechas de devolución (RQ.010). */

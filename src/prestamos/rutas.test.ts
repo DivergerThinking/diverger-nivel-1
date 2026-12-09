@@ -4,11 +4,13 @@ import { crearServidor } from "../../app/server.js";
 import type { Persona } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasEquipos } from "../equipos/index.js";
+import type { PrestamoActivo } from "./prestamos.js";
 import { rutas } from "./rutas.js";
 
 const IT: Persona = { email: "it@empresa.com", nombre: "IT" };
 const EMPLEADO: Persona = { email: "luis.garcia@empresa.com", nombre: "Luis" };
-const PERSONAS: Record<string, Persona> = { "token-it": IT, "token-luis": EMPLEADO };
+const OTRA_EMPLEADA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
+const PERSONAS: Record<string, Persona> = { "token-it": IT, "token-luis": EMPLEADO, "token-ana": OTRA_EMPLEADA };
 const verificarToken = (token: string) => Promise.resolve(PERSONAS[token] ?? null);
 
 let almacen: Almacen;
@@ -66,5 +68,97 @@ describe("GET /api/equipos", () => {
     const malo = await app.inject({ method: "GET", url: "/api/equipos", headers: con("token-malo") });
     expect(malo.statusCode).toBe(401);
     expect(malo.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("POST /api/equipos/{id}/solicitud", () => {
+  const pedir = (id: string, payload: object, token = "token-luis") =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: con(token), payload });
+
+  it("reserva el equipo disponible a nombre de quien lo pide, con su fecha de devolución", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await pedir(id, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({
+      id,
+      nombre: "Portátil 07",
+      estado: "reservado",
+      persona: "luis.garcia@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toEqual({
+      estado: "reservado",
+      persona: "luis.garcia@empresa.com",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("responde 409 y no cambia la reserva si el equipo ya está reservado o prestado", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await almacen.guardar("prestamos_prestamosActivos", id, {
+      estado: "reservado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const respuesta = await pedir(id, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({
+      persona: "ana.perez@empresa.com",
+    });
+  });
+
+  it("responde 404 si no existe el equipo", async () => {
+    const respuesta = await pedir("no-existe", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("responde 400 con el mensaje de la API si falta la fecha", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await pedir(id, {});
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+  });
+
+  it("responde 400 si la fecha no existe, aunque tenga la forma", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await pedir(id, { devolucion: "2099-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("responde 400 si la fecha de devolución ya ha pasado", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await pedir(id, { devolucion: "2020-11-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    expect(await almacen.obtener("prestamos_prestamosActivos", id)).toBeUndefined();
+  });
+
+  it("responde 401 sin token y no reserva nada", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/solicitud`,
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(await almacen.obtener("prestamos_prestamosActivos", id)).toBeUndefined();
+  });
+
+  it("con dos peticiones a la vez, una reserva el equipo y la otra recibe 409", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const [primera, segunda] = await Promise.all([
+      pedir(id, { devolucion: "2099-11-20" }, "token-luis"),
+      pedir(id, { devolucion: "2099-11-20" }, "token-ana"),
+    ]);
+    expect([primera.statusCode, segunda.statusCode].sort()).toEqual([201, 409]);
+    const perdedora = primera.statusCode === 409 ? primera : segunda;
+    expect(perdedora.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({
+      devolucion: "2099-11-20",
+    });
   });
 });
