@@ -2,7 +2,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { devolverEquipo, entregarEquipo, equiposConEstado, esCuentaDeIt, listarVencidos, prestarEquipo, solicitarEquipo, SOLO_IT } from "./prestamos.js";
+import { devolverEquipo, entregarEquipo, equiposConEstado, esCuentaDeIt, listarVencidos, obtenerHistorial, prestarEquipo, solicitarEquipo, SOLO_IT } from "./prestamos.js";
 
 /**
  * Rutas del contrato spec/contextos/prestamos/api.openapi.json. El servidor ya ha verificado el token de Google de cada
@@ -51,6 +51,15 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       return reply.code(403).send({ error: SOLO_IT });
     }
     return reply.code(200).send(await listarVencidos(almacen, new Date()));
+  });
+
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    if (!esCuentaDeIt(request.persona?.email ?? "", process.env.CORREOS_IT)) {
+      return reply.code(403).send({ error: SOLO_IT });
+    }
+    const resultado = await obtenerHistorial(almacen, request.params.id);
+    if (resultado.tipo === "error") return reply.code(resultado.status).send({ error: resultado.error });
+    return reply.code(200).send(resultado.entradas);
   });
   return Promise.resolve();
 };
