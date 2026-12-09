@@ -3,11 +3,39 @@
 // Las rutas de IT llevan la guardia soloIT (HU-ACC-02): responden 403 a quien no es de IT antes de hacer nada.
 import type { FastifyPluginAsync } from "fastify";
 import type { OpcionesContexto } from "../../lib/datos.js";
+import type { components } from "./api.gen.js";
+import { esFechaReal } from "./fechas.js";
 import { soloIT } from "./it.js";
-import { equiposConEstado, hoyEnMadrid, listarVencidos } from "./prestamos.js";
+import { equiposConEstado, hoyEnMadrid, listarVencidos, solicitarEquipo } from "./prestamos.js";
+
+type Solicitud = components["schemas"]["Solicitud"];
 
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
   app.get("/api/equipos", () => equiposConEstado(opciones.almacen));
+
+  // Pedir un equipo disponible (HU-SOL-01): queda reservado a nombre de quien lo pide hasta que IT lo entrega. La fecha
+  // se comprueba aquí: falta, no existe o ya ha pasado.
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    const { devolucion } = (request.body ?? {}) as Partial<Solicitud>;
+    if (devolucion === undefined || devolucion === "") {
+      return reply.code(400).send({ error: "Falta la fecha de devolución" });
+    }
+    if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+      return reply.code(400).send({ error: "La fecha de devolución no es válida" });
+    }
+    if (devolucion < hoyEnMadrid()) {
+      return reply.code(400).send({ error: "La fecha de devolución ya ha pasado" });
+    }
+    const resultado = await solicitarEquipo(opciones.almacen, request.params.id, persona.email, devolucion);
+    if (!resultado.ok) {
+      return resultado.motivo === "no-existe"
+        ? reply.code(404).send({ error: "No existe el equipo" })
+        : reply.code(409).send({ error: "El equipo no está disponible" });
+    }
+    return reply.code(201).send(resultado.equipo);
+  });
 
   app.get("/api/prestamos/vencidos", { preHandler: soloIT }, () => listarVencidos(opciones.almacen, hoyEnMadrid()));
 

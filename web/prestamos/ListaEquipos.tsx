@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
 import { Aviso, EtiquetaEstado, Tabla, type Fila } from "../kit/index.js";
+import { PedirEquipo } from "./PedirEquipo.js";
 
 interface EquipoDeLaLista {
   id: string;
@@ -36,17 +37,22 @@ function filaDe(equipo: EquipoDeLaLista): Fila {
 
 /**
  * Enseña los equipos con GET /api/equipos: su estado y, si están reservados o prestados, la persona y la fecha de
- * devolución. Si la API falla, enseña su mensaje tal cual con el Aviso del sistema de diseño (web/kit/, ADR 0058 del harness).
+ * devolución. Con `conPedir`, debajo enseña el formulario para pedir uno de los disponibles (HU-SOL-01). Si la API falla,
+ * enseña su mensaje tal cual con el Aviso del sistema de diseño (web/kit/, ADR 0058 del harness).
  */
-export function ListaEquipos({ sesion }: { sesion: Sesion }) {
+export function ListaEquipos({ sesion, conPedir = false }: { sesion: Sesion; conPedir?: boolean }) {
   const [equipos, setEquipos] = useState<EquipoDeLaLista[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
     api<EquipoDeLaLista[]>(sesion, "/api/equipos").then(setEquipos, (motivo: unknown) => {
       setError(motivo instanceof Error ? motivo.message : String(motivo));
     });
   }, [sesion]);
+
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
 
   return (
     <section aria-labelledby="prestamos-equipos">
@@ -58,6 +64,13 @@ export function ListaEquipos({ sesion }: { sesion: Sesion }) {
           columnas={COLUMNAS}
           filas={equipos.map(filaDe)}
           vacia="No hay equipos dados de alta."
+        />
+      )}
+      {conPedir && equipos && (
+        <PedirEquipo
+          sesion={sesion}
+          disponibles={equipos.filter((equipo) => equipo.estado === "disponible")}
+          alPedir={cargar}
         />
       )}
     </section>
