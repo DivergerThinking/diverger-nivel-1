@@ -6,9 +6,10 @@ import type { OpcionesContexto } from "../../lib/datos.js";
 import type { components } from "./api.gen.js";
 import { esFechaReal } from "./fechas.js";
 import { soloIT } from "./it.js";
-import { entregarEquipo, equiposConEstado, hoyEnMadrid, listarVencidos, solicitarEquipo } from "./prestamos.js";
+import { entregarEquipo, equiposConEstado, hoyEnMadrid, listarVencidos, prestarEquipo, solicitarEquipo } from "./prestamos.js";
 
 type Solicitud = components["schemas"]["Solicitud"];
+type PrestamoMostrador = components["schemas"]["PrestamoMostrador"];
 
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
   app.get("/api/equipos", () => equiposConEstado(opciones.almacen));
@@ -50,10 +51,28 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
     return resultado.equipo;
   });
 
-  // Las operaciones de IT que quedan por construir (prestar, apuntar la devolución y el historial) ya comprueban que la
-  // cuenta es de IT. Lo que hacen lo añaden sus historias; hasta entonces, responden 501.
+  // Prestar en el mostrador (HU-MOS-01): IT indica la persona y la fecha de devolución, que puede ser anterior a hoy porque
+  // a veces apunta los préstamos con retraso. Solo IT (la guardia soloIT).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", { preHandler: soloIT }, async (request, reply) => {
+    const { persona, devolucion } = (request.body ?? {}) as Partial<PrestamoMostrador>;
+    if (typeof persona !== "string" || persona.trim() === "" || devolucion === undefined || devolucion === "") {
+      return reply.code(400).send({ error: "Faltan la persona o la fecha de devolución" });
+    }
+    if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+      return reply.code(400).send({ error: "La fecha de devolución no es válida" });
+    }
+    const resultado = await prestarEquipo(opciones.almacen, request.params.id, persona, devolucion);
+    if (!resultado.ok) {
+      return resultado.motivo === "no-existe"
+        ? reply.code(404).send({ error: "No existe el equipo" })
+        : reply.code(409).send({ error: "El equipo no está disponible" });
+    }
+    return reply.code(201).send(resultado.equipo);
+  });
+
+  // Lo que queda por construir (apuntar la devolución y el historial) ya comprueba que la cuenta es de IT. Lo que hace lo
+  // añaden sus historias; hasta entonces, responde 501.
   const pendiente = { error: "Esta operación todavía no está disponible." };
-  app.post("/api/equipos/:id/prestamo", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
   app.post("/api/equipos/:id/devolucion", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
   app.get("/api/equipos/:id/historial", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
 

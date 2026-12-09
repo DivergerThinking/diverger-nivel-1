@@ -41,19 +41,30 @@ export async function equiposConEstado(almacen: Almacen): Promise<EquipoConEstad
 }
 
 /**
- * Reserva un equipo disponible a nombre de quien lo pide, hasta que IT lo entrega (HU-SOL-01). El documento del préstamo
- * activo tiene como id el del equipo y se comprueba dentro de la transacción: si ya existe, el equipo no está disponible
- * (ADR 0001).
+ * Pone un préstamo activo a un equipo, si no tiene ninguno. El documento del préstamo activo tiene como id el del equipo y
+ * se comprueba dentro de la transacción: si ya existe, el equipo no está disponible (ADR 0001).
  */
-export async function solicitarEquipo(almacen: Almacen, id: string, persona: string, devolucion: string): Promise<ResultadoSolicitud> {
+async function ocuparEquipo(almacen: Almacen, id: string, prestamo: PrestamoActivo): Promise<ResultadoSolicitud> {
   const equipo = await obtenerEquipo(almacen, id);
   if (!equipo) return { ok: false, motivo: "no-existe" };
   return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
     if (await tx.obtener(PRESTAMOS_ACTIVOS, id)) return { ok: false, motivo: "no-disponible" };
-    const prestamo: PrestamoActivo = { estado: "reservado", persona, devolucion };
     tx.guardar(PRESTAMOS_ACTIVOS, id, prestamo);
     return { ok: true, equipo: { id, nombre: equipo.nombre, ...prestamo } };
   });
+}
+
+/** Reserva un equipo disponible a nombre de quien lo pide, hasta que IT lo entrega (HU-SOL-01). */
+export function solicitarEquipo(almacen: Almacen, id: string, persona: string, devolucion: string): Promise<ResultadoSolicitud> {
+  return ocuparEquipo(almacen, id, { estado: "reservado", persona, devolucion });
+}
+
+/**
+ * Presta un equipo disponible en el mostrador a la persona que indica IT, con la fecha de devolución que pone IT, que puede
+ * ser anterior a hoy (HU-MOS-01). Con el mismo control de concurrencia que la solicitud (ADR 0001).
+ */
+export function prestarEquipo(almacen: Almacen, id: string, persona: string, devolucion: string): Promise<ResultadoSolicitud> {
+  return ocuparEquipo(almacen, id, { estado: "prestado", persona, devolucion });
 }
 
 /**

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { GestionIT } from "./GestionIT.js";
 
@@ -21,12 +21,21 @@ describe("pantalla de gestión de IT", () => {
     );
     vi.stubGlobal("fetch", fetch);
     render(<GestionIT sesion={SESION} />);
-    expect(await screen.findByText("Portátil 07")).toBeTruthy();
+    const tabla = await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    expect(within(tabla).getByText("Portátil 07")).toBeTruthy();
     expect(screen.getByText("Gestión de IT")).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith("/api/equipos", {
       method: "GET",
       headers: { authorization: "Bearer token-de-it" },
     });
+  });
+
+  it("ofrece prestar en el mostrador los equipos disponibles", async () => {
+    const disponible = { id: "pc-07", nombre: "Portátil 07", estado: "disponible" };
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([disponible])));
+    render(<GestionIT sesion={SESION} />);
+    expect(await screen.findByRole("heading", { name: "Prestar un equipo en el mostrador" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Prestar" })).toBeTruthy();
   });
 
   it("ofrece entregar los equipos reservados, con el formulario de entrega", async () => {
