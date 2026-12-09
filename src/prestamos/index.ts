@@ -2,7 +2,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { equiposConEstado } from "./prestamos.js";
+import { equiposConEstado, solicitarEquipo } from "./prestamos.js";
 
 /**
  * Rutas del contrato spec/contextos/prestamos/api.openapi.json. El servidor ya ha verificado el token de Google de cada
@@ -11,5 +11,12 @@ import { equiposConEstado } from "./prestamos.js";
  */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
   app.get("/api/equipos", () => equiposConEstado(almacen));
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const persona = request.persona?.email ?? "";
+    const resultado = await solicitarEquipo(almacen, request.params.id, persona, request.body, new Date());
+    if (resultado.tipo === "error") return reply.code(resultado.status).send({ error: resultado.error });
+    return reply.code(201).send(resultado.equipo);
+  });
   return Promise.resolve();
 };

@@ -1,9 +1,16 @@
 // Lógica interna del contexto «prestamos»: los demás contextos no pueden importar este fichero.
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
+
+export const FALTA_FECHA = "Falta la fecha de devolución";
+export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
+export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
 
 /**
  * Colecciones del contexto (ADR 0001): el estado de cada equipo, con su id como clave, y los préstamos del historial.
@@ -19,6 +26,70 @@ export interface EstadoEquipo {
   persona: string;
   devolucion: string;
   idPrestamo: string;
+}
+
+/** Un préstamo del historial: de qué equipo, a quién, hasta cuándo, en qué estado está y cuándo empezó. */
+export interface Prestamo {
+  id: string;
+  idEquipo: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  inicio: string;
+}
+
+/** La fecha de hoy en Madrid, como AAAA-MM-DD. */
+export function hoyEnMadrid(ahora: Date): string {
+  const partes = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(ahora);
+  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value ?? "";
+  return `${parte("year")}-${parte("month")}-${parte("day")}`;
+}
+
+/** Si el texto es una fecha AAAA-MM-DD que existe: «2026-02-30» no existe. */
+export function esFechaReal(texto: string): boolean {
+  const encontrada = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!encontrada) return false;
+  const [anio, mes, dia] = [Number(encontrada[1]), Number(encontrada[2]), Number(encontrada[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+export type ResultadoSolicitud =
+  | { tipo: "reservado"; equipo: EquipoConEstado }
+  | { tipo: "error"; status: 400 | 404 | 409; error: string };
+
+/**
+ * La persona pide el equipo con la fecha en que lo devolverá, que no puede ser anterior a hoy en Madrid. El equipo
+ * queda reservado a su nombre. El estado del equipo y el préstamo se leen y escriben en una transacción, así que de dos
+ * solicitudes a la vez sobre el mismo equipo solo sale bien una (ADR 0001).
+ */
+export async function solicitarEquipo(almacen: Almacen, idEquipo: string, persona: string, cuerpo: unknown, ahora: Date): Promise<ResultadoSolicitud> {
+  const devolucion = devolucionDelCuerpo(cuerpo);
+  if (devolucion === undefined) return { tipo: "error", status: 400, error: FALTA_FECHA };
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) return { tipo: "error", status: 400, error: FECHA_NO_VALIDA };
+  if (devolucion < hoyEnMadrid(ahora)) return { tipo: "error", status: 400, error: FECHA_PASADA };
+
+  return almacen.transaccion(async (tx): Promise<ResultadoSolicitud> => {
+    const equipo = await obtenerEquipo(tx, idEquipo);
+    const ocupado = await tx.obtener<EstadoEquipo>(ESTADOS, idEquipo);
+    if (!equipo) return { tipo: "error", status: 404, error: NO_EXISTE };
+    if (ocupado) return { tipo: "error", status: 409, error: NO_DISPONIBLE };
+    const idPrestamo = randomUUID();
+    const estado: EstadoEquipo = { idEquipo, estado: "reservado", persona, devolucion, idPrestamo };
+    const prestamo: Prestamo = { id: idPrestamo, idEquipo, persona, devolucion, estado: "reservado", inicio: ahora.toISOString() };
+    tx.guardar(ESTADOS, idEquipo, estado);
+    tx.guardar(PRESTAMOS, idPrestamo, prestamo);
+    return { tipo: "reservado", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion } };
+  });
+}
+
+/** La fecha de devolución del cuerpo: undefined si falta o está vacía; si no es un texto, tal cual, para rechazarla. */
+function devolucionDelCuerpo(cuerpo: unknown): unknown {
+  if (!cuerpo || typeof cuerpo !== "object") return undefined;
+  const { devolucion } = cuerpo as Record<string, unknown>;
+  if (devolucion === undefined || devolucion === null) return undefined;
+  if (typeof devolucion === "string") return devolucion.trim() === "" ? undefined : devolucion.trim();
+  return devolucion;
 }
 
 /** Todos los equipos con su estado; los reservados o prestados, también con la persona y la fecha de devolución. */
