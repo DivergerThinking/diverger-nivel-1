@@ -46,6 +46,14 @@ describe("pantalla de gestión de IT", () => {
     expect(screen.getByRole("button", { name: "Entregar" })).toBeTruthy();
   });
 
+  it("ofrece apuntar la devolución de los equipos prestados", async () => {
+    const prestado = { id: "pc-07", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([prestado])));
+    render(<GestionIT sesion={SESION} />);
+    expect(await screen.findByRole("heading", { name: "Apuntar una devolución" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apuntar devolución" })).toBeTruthy();
+  });
+
   it("enseña el mensaje de error de la API tal cual", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<GestionIT sesion={SESION} />);
