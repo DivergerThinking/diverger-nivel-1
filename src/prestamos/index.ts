@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esDeIT } from "./acceso.js";
-import { entregarEquipo, ErrorDePrestamos, hoyEnMadrid, listarEquiposConEstado, prestarEquipo, solicitarEquipo } from "./prestamos.js";
+import { devolverEquipo, entregarEquipo, ErrorDePrestamos, hoyEnMadrid, listarEquiposConEstado, prestarEquipo, solicitarEquipo } from "./prestamos.js";
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
@@ -29,6 +29,18 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     }
     try {
       return await reply.code(200).send(await entregarEquipo(almacen, request.params.id));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    if (!request.persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    if (!esDeIT(request.persona.email, process.env["CORREOS_IT"])) {
+      return reply.code(403).send({ error: "Solo IT puede hacer esto." });
+    }
+    try {
+      return await reply.code(200).send(await devolverEquipo(almacen, request.params.id));
     } catch (error) {
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;

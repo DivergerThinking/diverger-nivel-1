@@ -178,6 +178,68 @@ describe("entregar un equipo reservado en la pantalla Equipos", () => {
   });
 });
 
+describe("apuntar la devolución en la pantalla Equipos", () => {
+  const LISTA = [
+    { id: "e1", nombre: "Monitor 03", estado: "prestado", persona: "luis@example.com", devolucion: "2099-11-20" },
+    { id: "e2", nombre: "Proyector 02", estado: "reservado", persona: "luis@example.com", devolucion: "2099-11-20" },
+  ];
+
+  it("a una persona que no es de IT no le ofrece devolver", async () => {
+    vi.stubGlobal("fetch", (ruta: string) =>
+      Promise.resolve(ruta === "/api/equipos" ? respuesta(LISTA) : respuesta({ error: "Solo IT puede hacer esto." }, 403)),
+    );
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("Monitor 03")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("button", { name: "Devolver Monitor 03" })).toBeNull();
+  });
+
+  it("IT devuelve el prestado con el token, ve el aviso y la lista nueva", async () => {
+    const libre = { id: "e1", nombre: "Monitor 03", estado: "disponible" };
+    const listas = [respuesta(LISTA), respuesta([libre, LISTA[1]])];
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? (listas.shift() ?? respuesta([]))
+          : ruta === "/api/prestamos/vencidos"
+            ? respuesta([])
+            : respuesta(libre),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={SESION} />);
+    expect(screen.queryByRole("button", { name: "Devolver Proyector 02" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Devolver Monitor 03" }));
+    expect(await screen.findByText("Monitor 03 devuelto: ya está disponible.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/devolucion", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-ana" },
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Devolver Monitor 03" })).toBeNull();
+    });
+  });
+
+  it.each([
+    [409, "El equipo no está prestado"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("con un %i enseña «%s» tal cual", async (status, mensaje) => {
+    vi.stubGlobal("fetch", (ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? respuesta(LISTA)
+          : ruta === "/api/prestamos/vencidos"
+            ? respuesta([])
+            : respuesta({ error: mensaje }, status),
+      ),
+    );
+    render(<Equipos sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Devolver Monitor 03" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+});
+
 describe("pantallas de prestamos", () => {
   it("la de equipos la ve cualquiera con sesión", () => {
     const equipos = pantallas.find((p) => p.id === "prestamos-equipos");

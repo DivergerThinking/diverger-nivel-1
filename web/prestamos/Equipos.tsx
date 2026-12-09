@@ -28,6 +28,9 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   const [entregado, setEntregado] = useState<EquipoConEstado | null>(null);
   const [errorDeEntrega, setErrorDeEntrega] = useState<string | null>(null);
 
+  const [devuelto, setDevuelto] = useState<EquipoConEstado | null>(null);
+  const [errorDeDevolucion, setErrorDeDevolucion] = useState<string | null>(null);
+
   const cargar = useCallback(() => api<EquipoConEstado[]>(sesion, "/api/equipos"), [sesion]);
 
   // Las acciones de IT solo aparecen si la API deja a la persona ver los préstamos vencidos.
@@ -94,6 +97,19 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
       });
   };
 
+  const devolver = (equipo: EquipoConEstado) => {
+    setErrorDeDevolucion(null);
+    setDevuelto(null);
+    api<EquipoConEstado>(sesion, `/api/equipos/${encodeURIComponent(equipo.id)}/devolucion`, { metodo: "POST" })
+      .then((libre) => {
+        setDevuelto(libre);
+        return cargar().then(setEquipos);
+      })
+      .catch((motivo: unknown) => {
+        setErrorDeDevolucion(mensajeDe(motivo));
+      });
+  };
+
   return (
     <section aria-labelledby="prestamos-equipos">
       <h2 id="prestamos-equipos">Equipos</h2>
@@ -127,6 +143,12 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
                     entregar(e);
                   }}
                 >{`Entregar ${e.nombre}`}</Boton>
+              ) : e.estado === "prestado" && esDeIT ? (
+                <Boton
+                  alPulsar={() => {
+                    devolver(e);
+                  }}
+                >{`Devolver ${e.nombre}`}</Boton>
               ) : (
                 ""
               ),
@@ -150,6 +172,8 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
         <Aviso tipo="exito">{`${entregado.nombre} entregado a ${entregado.persona ?? ""} hasta el ${entregado.devolucion ?? ""}.`}</Aviso>
       )}
       {errorDeEntrega && <Aviso tipo="error">{errorDeEntrega}</Aviso>}
+      {devuelto && <Aviso tipo="exito">{`${devuelto.nombre} devuelto: ya está disponible.`}</Aviso>}
+      {errorDeDevolucion && <Aviso tipo="error">{errorDeDevolucion}</Aviso>}
     </section>
   );
 }
