@@ -27,4 +27,13 @@ describe("pantallas de préstamos", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta([], 200)));
     expect(await gestion.visible(SESION)).toBe(true);
   });
+
+  it("la pantalla de vencidos solo se enseña a quien puede leerlos (solo IT)", async () => {
+    const vencidos = pantallas.find((p) => p.id === "prestamos-vencidos");
+    if (!vencidos?.visible) throw new Error("Los vencidos no tienen su comprobación de visibilidad.");
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Solo IT puede hacer esto." }, 403)));
+    expect(await vencidos.visible(SESION)).toBe(false);
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([], 200)));
+    expect(await vencidos.visible(SESION)).toBe(true);
+  });
 });
