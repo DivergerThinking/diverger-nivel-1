@@ -49,4 +49,13 @@ describe("pantalla de pedir un equipo", () => {
     await pedirPortatil("2099-11-20");
     expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está disponible");
   });
+
+  it("enseña el mensaje de la API cuando la fecha de devolución ya ha pasado", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "La fecha de devolución ya ha pasado" }, 400)));
+    const alPedir = vi.fn();
+    render(<PedirEquipo sesion={SESION} disponibles={DISPONIBLES} alPedir={alPedir} />);
+    await pedirPortatil("2020-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución ya ha pasado");
+    expect(alPedir).not.toHaveBeenCalled();
+  });
 });
