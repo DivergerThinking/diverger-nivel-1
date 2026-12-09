@@ -61,6 +61,21 @@ describe("GET /api/equipos", () => {
     ]);
   });
 
+  it("enseña un equipo disponible sin persona ni devolución junto a uno prestado con ambas", async () => {
+    const portatil = await crearEquipo("Portátil 07");
+    const proyector = await crearEquipo("Proyector 02");
+    await almacen.transaccion((tx) => {
+      tx.guardar("estadosEquipo", proyector.id, { estado: "prestado", persona: ANA.email, devolucion: "2099-12-20" });
+      return Promise.resolve();
+    });
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos", headers: { authorization: "Bearer ana" } });
+    expect(respuesta.statusCode).toBe(200);
+    const equipos = respuesta.json<Record<string, unknown>[]>();
+    expect(equipos).toHaveLength(2);
+    expect(equipos).toContainEqual({ id: portatil.id, nombre: "Portátil 07", estado: "disponible" });
+    expect(equipos).toContainEqual({ id: proyector.id, nombre: "Proyector 02", estado: "prestado", persona: ANA.email, devolucion: "2099-12-20" });
+  });
+
   it("sin token recibe 401 «Inicia sesión con Google.»", async () => {
     const respuesta = await app.inject({ method: "GET", url: "/api/equipos" });
     expect(respuesta.statusCode).toBe(401);
