@@ -47,11 +47,16 @@ function existeEnElCalendario(fecha: string): boolean {
   return real.getUTCFullYear() === anio && real.getUTCMonth() === mes - 1 && real.getUTCDate() === dia;
 }
 
-/** La fecha de devolución de una solicitud: AAAA-MM-DD, real y no anterior a hoy (RQ.009). */
-export function validarDevolucion(devolucion: string, hoy: string): void {
+/** La fecha de devolución en formato AAAA-MM-DD y real (RQ.009). La comparten pedir y prestar. */
+export function validarFechaReal(devolucion: string): void {
   if (!FORMATO_FECHA.test(devolucion) || !existeEnElCalendario(devolucion)) {
     throw new ErrorDePrestamos(400, "La fecha de devolución no es válida");
   }
+}
+
+/** La fecha de devolución de una solicitud: real y no anterior a hoy (RQ.009). */
+export function validarDevolucion(devolucion: string, hoy: string): void {
+  validarFechaReal(devolucion);
   if (devolucion < hoy) throw new ErrorDePrestamos(400, "La fecha de devolución ya ha pasado");
 }
 
@@ -86,9 +91,31 @@ export async function solicitarEquipo(
   hoy: string = hoyEnMadrid(),
 ): Promise<EquipoConEstado> {
   validarDevolucion(devolucion, hoy);
+  return ocupar(almacen, id, { estado: "reservado", persona, devolucion });
+}
+
+/**
+ * Presta un equipo disponible en el mostrador a una persona con su fecha de devolución (RQ.005). IT puede poner una fecha
+ * pasada: el préstamo ya aparece entre los vencidos. Como la solicitud, la comprobación de que está libre y el préstamo van
+ * en la misma transacción (ADR 0001).
+ */
+export async function prestarEquipo(
+  almacen: Almacen,
+  id: string,
+  persona: string,
+  devolucion: string,
+): Promise<EquipoConEstado> {
+  if (persona.trim() === "" || devolucion === "") {
+    throw new ErrorDePrestamos(400, "Faltan la persona o la fecha de devolución");
+  }
+  validarFechaReal(devolucion);
+  return ocupar(almacen, id, { estado: "prestado", persona: persona.trim(), devolucion });
+}
+
+/** Deja el equipo ocupado con la situación dada, si existe y está libre. Lo comparten la solicitud y el préstamo. */
+async function ocupar(almacen: Almacen, id: string, situacion: Situacion): Promise<EquipoConEstado> {
   const equipo = await obtenerEquipo(almacen, id);
   if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
-  const situacion: Situacion = { estado: "reservado", persona, devolucion };
   await almacen.transaccion(async (tx) => {
     if (await tx.obtener(SITUACIONES, id)) throw new ErrorDePrestamos(409, "El equipo no está disponible");
     tx.guardar(SITUACIONES, id, situacion);

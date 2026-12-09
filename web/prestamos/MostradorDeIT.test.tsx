@@ -75,3 +75,43 @@ describe("pantalla Mostrador de IT: entregar", () => {
     expect(screen.queryByRole("grid", { name: "Equipos para el mostrador" })).toBeNull();
   });
 });
+
+describe("pantalla Mostrador de IT: prestar en el mostrador", () => {
+  it("presta un equipo disponible con la persona y la devolución de los campos, con el token de la sesión", async () => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta.endsWith("/prestamo")
+          ? respuesta({ id: "eq-2", nombre: "Monitor 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }, 201)
+          : respuesta(LISTA),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<MostradorDeIT sesion={SESION} />);
+    await screen.findByRole("grid", { name: "Equipos para el mostrador" });
+    fireEvent.change(screen.getByLabelText("Persona que se lleva el equipo"), { target: { value: "luis.gomez@empresa.com" } });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prestar" }));
+    expect(await screen.findByText("luis.gomez@empresa.com")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Prestar" })).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }),
+    });
+  });
+
+  it("enseña tal cual el mensaje de error de la API si falta la persona", async () => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta.endsWith("/prestamo") ? respuesta({ error: "Faltan la persona o la fecha de devolución" }, 400) : respuesta(LISTA),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<MostradorDeIT sesion={SESION} />);
+    await screen.findByRole("grid", { name: "Equipos para el mostrador" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Prestar" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Faltan la persona o la fecha de devolución");
+    expect(screen.getByRole("button", { name: "Prestar" })).toBeTruthy();
+  });
+});

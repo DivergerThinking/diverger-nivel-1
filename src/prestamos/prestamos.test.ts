@@ -5,6 +5,7 @@ import {
   ErrorDePrestamos,
   hoyEnMadrid,
   listarEquiposConEstado,
+  prestarEquipo,
   solicitarEquipo,
   validarDevolucion,
 } from "./prestamos.js";
@@ -230,5 +231,86 @@ describe("entregarEquipo", () => {
   it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
     const error = await entregarEquipo(almacenEnMemoria(), "no-existe").catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+});
+
+describe("prestarEquipo", () => {
+  it("presta un equipo disponible a la persona con su devolución", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    expect(await prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2099-11-20")).toEqual({
+      id: "eq-1",
+      nombre: "Monitor 02",
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    expect(await listarEquiposConEstado(almacen)).toEqual([
+      {
+        id: "eq-1",
+        nombre: "Monitor 02",
+        estado: "prestado",
+        persona: "luis.gomez@empresa.com",
+        devolucion: "2099-11-20",
+      },
+    ]);
+  });
+
+  it("acepta una devolución ya pasada: el préstamo registrado con retraso aparece entre los vencidos", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    expect(await prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2000-01-01")).toMatchObject({
+      estado: "prestado",
+      devolucion: "2000-01-01",
+    });
+  });
+
+  it("responde 409 «El equipo no está disponible» si el equipo ya está reservado", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20");
+    const error = await prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2099-11-20").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 409, message: "El equipo no está disponible" });
+  });
+
+  it("responde 400 «Faltan la persona o la fecha de devolución» si falta la persona o la fecha", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    const casos: [string, string][] = [
+      ["", "2099-11-20"],
+      ["   ", "2099-11-20"],
+      ["luis.gomez@empresa.com", ""],
+    ];
+    for (const [persona, devolucion] of casos) {
+      const error = await prestarEquipo(almacen, "eq-1", persona, devolucion).catch((e: unknown) => e);
+      expect(error).toMatchObject({ status: 400, message: "Faltan la persona o la fecha de devolución" });
+    }
+  });
+
+  it("responde 400 «La fecha de devolución no es válida» si la fecha no existe, y no presta el equipo", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    const error = await prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2026-02-30").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 400, message: "La fecha de devolución no es válida" });
+    expect(await listarEquiposConEstado(almacen)).toEqual([{ id: "eq-1", nombre: "Monitor 02", estado: "disponible" }]);
+  });
+
+  it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
+    const error = await prestarEquipo(almacenEnMemoria(), "no-existe", "luis.gomez@empresa.com", "2099-11-20").catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+
+  it("con una solicitud y un préstamo a la vez, uno sale bien y el otro recibe 409", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    const resultados = await Promise.allSettled([
+      solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20"),
+      prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2099-11-20"),
+    ]);
+    expect(resultados.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const rechazo = resultados.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(rechazo?.reason).toMatchObject({ status: 409, message: "El equipo no está disponible" });
   });
 });

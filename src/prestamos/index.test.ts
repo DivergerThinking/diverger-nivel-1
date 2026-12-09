@@ -235,3 +235,122 @@ describe("POST /api/equipos/{id}/entrega", () => {
     expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
   });
 });
+
+describe("POST /api/equipos/{id}/prestamo", () => {
+  const CABECERAS_IT = { authorization: "Bearer token-de-it" };
+
+  async function almacenConEquipo(): Promise<Almacen> {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    return almacen;
+  }
+
+  it("responde 201 con el equipo prestado a la persona indicada", async () => {
+    const app = await servidor(await almacenConEquipo());
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      headers: CABECERAS_IT,
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(201);
+    expect(cuerpoDe(respuesta)).toEqual({
+      id: "eq-1",
+      nombre: "Monitor 02",
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("acepta una devolución pasada, que queda entre los vencidos", async () => {
+    const app = await servidor(await almacenConEquipo());
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      headers: CABECERAS_IT,
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2000-01-01" },
+    });
+    expect(respuesta.statusCode).toBe(201);
+    expect(cuerpoDe(respuesta)).toMatchObject({ estado: "prestado", devolucion: "2000-01-01" });
+  });
+
+  it("responde 409 «El equipo no está disponible» si el equipo está reservado", async () => {
+    const almacen = await almacenConEquipo();
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "reservado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      headers: CABECERAS_IT,
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(409);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("responde 400 «Faltan la persona o la fecha de devolución» si no trae la persona", async () => {
+    const app = await servidor(await almacenConEquipo());
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      headers: CABECERAS_IT,
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(400);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+  });
+
+  it("responde 400 «La fecha de devolución no es válida» si la fecha no existe en el calendario", async () => {
+    const app = await servidor(await almacenConEquipo());
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      headers: CABECERAS_IT,
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2026-02-30" },
+    });
+    expect(respuesta.statusCode).toBe(400);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("responde 404 «No existe el equipo» si no existe", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/no-existe/prestamo",
+      headers: CABECERAS_IT,
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(404);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("responde 403 con «Solo IT puede hacer esto.» a una cuenta que no está en CORREOS_IT, y no presta el equipo", async () => {
+    const almacen = await almacenConEquipo();
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      headers: { authorization: "Bearer token-de-ana" },
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(403);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener("prestamos_equipos", "eq-1")).toBeUndefined();
+  });
+
+  it("responde 401 «Inicia sesión con Google.» sin token", async () => {
+    const app = await servidor(await almacenConEquipo());
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/prestamo",
+      payload: { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+});

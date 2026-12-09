@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, Boton, EtiquetaEstado, Tabla } from "../kit/index.js";
+import { Aviso, Boton, Campo, EtiquetaEstado, Tabla } from "../kit/index.js";
 
 interface EquipoConEstado {
   id: string;
@@ -19,10 +19,13 @@ const COLUMNAS = [
 ];
 
 /** Enseña los equipos de GET /api/equipos a IT en una tabla. Un equipo reservado se entrega con POST /api/equipos/{id}/entrega,
- * y la fila pasa a prestado con la misma persona y devolución. Si la API falla, enseña su mensaje con el Aviso del sistema de
- * diseño (web/kit/, ADR 0058 del harness). */
+ * y la fila pasa a prestado con la misma persona y devolución. Un equipo disponible se presta en el mostrador con la persona
+ * y la fecha de devolución de los campos de arriba, con POST /api/equipos/{id}/prestamo. Si la API falla, enseña su mensaje
+ * con el Aviso del sistema de diseño (web/kit/, ADR 0058 del harness). */
 export function MostradorDeIT({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<EquipoConEstado[] | null>(null);
+  const [persona, setPersona] = useState("");
+  const [devolucion, setDevolucion] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,9 +49,27 @@ export function MostradorDeIT({ sesion }: { sesion: Sesion }) {
       });
   };
 
+  const prestar = (id: string) => {
+    setError(null);
+    api<EquipoConEstado>(sesion, `/api/equipos/${encodeURIComponent(id)}/prestamo`, {
+      metodo: "POST",
+      cuerpo: { persona, devolucion },
+    })
+      .then((prestado) => {
+        setEquipos((actuales) => actuales?.map((equipo) => (equipo.id === prestado.id ? prestado : equipo)) ?? null);
+        setPersona("");
+        setDevolucion("");
+      })
+      .catch((motivo: unknown) => {
+        setError(motivo instanceof Error ? motivo.message : String(motivo));
+      });
+  };
+
   return (
     <section aria-labelledby="mostrador-de-it">
       <h2 id="mostrador-de-it">Mostrador de IT</h2>
+      <Campo etiqueta="Persona que se lleva el equipo" tipo="email" valor={persona} alCambiar={setPersona} obligatorio />
+      <Campo etiqueta="Fecha de devolución" tipo="date" valor={devolucion} alCambiar={setDevolucion} obligatorio />
       {error && <Aviso tipo="error">{error}</Aviso>}
       {equipos && (
         <Tabla
@@ -69,6 +90,12 @@ export function MostradorDeIT({ sesion }: { sesion: Sesion }) {
                   entregar(equipo.id);
                 }}>
                   Entregar
+                </Boton>
+              ) : equipo.estado === "disponible" ? (
+                <Boton variante="secundario" alPulsar={() => {
+                  prestar(equipo.id);
+                }}>
+                  Prestar
                 </Boton>
               ) : (
                 ""
