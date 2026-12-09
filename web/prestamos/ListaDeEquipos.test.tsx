@@ -86,4 +86,21 @@ describe("pantalla Equipos", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Pedir" })[0] as HTMLElement);
     expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está disponible");
   });
+
+  it.each([
+    "La fecha de devolución ya ha pasado",
+    "La fecha de devolución no es válida",
+    "Falta la fecha de devolución",
+  ])("enseña tal cual el error de fecha de la API «%s» al pedir un equipo", async (mensaje) => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(ruta.endsWith("/solicitud") ? respuesta({ error: mensaje }, 400) : respuesta(LISTA)),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<ListaDeEquipos sesion={SESION} />);
+    await screen.findByRole("grid", { name: "Equipos de la oficina" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2020-11-20" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Pedir" })[0] as HTMLElement);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.getByRole("grid", { name: "Equipos de la oficina" })).toBeTruthy();
+  });
 });
