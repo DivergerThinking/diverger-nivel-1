@@ -6,6 +6,7 @@ import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+export type EntradaHistorial = components["schemas"]["EntradaHistorial"];
 
 export const FALTA_FECHA = "Falta la fecha de devolución";
 export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
@@ -200,6 +201,23 @@ export async function listarVencidos(almacen: Pick<Almacen, "listar">, ahora: Da
     .filter((e) => e.estado === "prestado" && e.devolucion < hoy && nombres.has(e.idEquipo))
     .map((e): Vencido => ({ id: e.idEquipo, nombre: nombres.get(e.idEquipo) ?? "", persona: e.persona, devolucion: e.devolucion }))
     .sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre));
+}
+
+export type ResultadoHistorial = { tipo: "historial"; entradas: EntradaHistorial[] } | { tipo: "error"; status: 404; error: string };
+
+/**
+ * Los préstamos que ha tenido un equipo, del más reciente al más antiguo según cuándo empezaron, con la persona, la
+ * fecha de devolución y su estado (reservado, prestado o devuelto). Un equipo que no existe da 404 «No existe el equipo».
+ */
+export async function obtenerHistorial(almacen: Pick<Almacen, "obtener" | "listar">, idEquipo: string): Promise<ResultadoHistorial> {
+  const equipo = await obtenerEquipo(almacen, idEquipo);
+  if (!equipo) return { tipo: "error", status: 404, error: NO_EXISTE };
+  const prestamos = await almacen.listar<Prestamo>(PRESTAMOS);
+  const entradas = prestamos
+    .filter((p) => p.idEquipo === idEquipo)
+    .sort((a, b) => b.inicio.localeCompare(a.inicio))
+    .map(({ persona, devolucion, estado }): EntradaHistorial => ({ persona, devolucion, estado }));
+  return { tipo: "historial", entradas };
 }
 
 /** Todos los equipos con su estado; los reservados o prestados, también con la persona y la fecha de devolución. */
