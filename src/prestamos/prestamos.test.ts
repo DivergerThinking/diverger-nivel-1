@@ -5,6 +5,7 @@ import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { rutas } from "./index.js";
 
 const ANA = { email: "ana.perez@empresa.com", nombre: "Ana" };
+const LUIS = { email: "luis.gomez@empresa.com", nombre: "Luis" };
 
 let app: FastifyInstance;
 let almacen: Almacen;
@@ -28,7 +29,8 @@ beforeEach(async () => {
   app = Fastify();
   app.decorateRequest("persona", null);
   app.addHook("onRequest", (request, _reply, hecho) => {
-    request.persona = request.headers.authorization === "Bearer ana" ? ANA : null;
+    const personas: Record<string, typeof ANA> = { "Bearer ana": ANA, "Bearer luis": LUIS };
+    request.persona = personas[request.headers.authorization ?? ""] ?? null;
     hecho();
   });
   await app.register(rutasDeEquipos, { almacen });
