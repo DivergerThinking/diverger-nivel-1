@@ -2,6 +2,7 @@
 import { siPuedeLlamar, type Pantalla, type Sesion } from "../pantallas.js";
 import { GestionIT } from "./GestionIT.js";
 import { ListaEquipos } from "./ListaEquipos.js";
+import { Vencidos } from "./Vencidos.js";
 
 // La pantalla de equipos enseña también el formulario para pedir uno (HU-SOL-01). La de IT no lo tiene.
 function PantallaEquipos({ sesion }: { sesion: Sesion }) {
@@ -16,6 +17,13 @@ export const pantallas: Pantalla[] = [
     id: "prestamos-gestion",
     titulo: "Gestión de IT",
     Componente: GestionIT,
+    visible: siPuedeLlamar("/api/prestamos/vencidos"),
+  },
+  // Solo IT: la ruta de los préstamos vencidos responde 403 a quien no es de IT (HU-ACC-02).
+  {
+    id: "prestamos-vencidos",
+    titulo: "Vencidos",
+    Componente: Vencidos,
     visible: siPuedeLlamar("/api/prestamos/vencidos"),
   },
 ];

@@ -4,7 +4,7 @@ import { crearServidor } from "../../app/server.js";
 import type { Persona } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasEquipos } from "../equipos/index.js";
-import type { PrestamoActivo } from "./prestamos.js";
+import { hoyEnMadrid, type PrestamoActivo } from "./prestamos.js";
 import { rutas } from "./rutas.js";
 
 // Criterios de HU-ACC-02 sobre las rutas reales del contexto: solo IT pasa la guardia; los demás reciben 403.
@@ -56,6 +56,18 @@ describe("GET /api/prestamos/vencidos", () => {
   });
 
   it("responde 200 con una lista vacía si no hay préstamos vencidos", async () => {
+    const respuesta = await app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: con("token-it") });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("no incluye un préstamo que vence hoy ni una reserva con la fecha pasada (criterio 2)", async () => {
+    // Con la fecha de hoy en Madrid, el préstamo no ha vencido aún; una reserva no es un préstamo prestado.
+    const hoy = hoyEnMadrid();
+    const portatil = await darDeAlta("Portátil 07");
+    const reservado = await darDeAlta("Portátil 08");
+    await prestar(portatil, { estado: "prestado", persona: "luis.garcia@empresa.com", devolucion: hoy });
+    await prestar(reservado, { estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2020-12-01" });
     const respuesta = await app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: con("token-it") });
     expect(respuesta.statusCode).toBe(200);
     expect(respuesta.json()).toEqual([]);
