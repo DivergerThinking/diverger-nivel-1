@@ -29,6 +29,14 @@ describe("pantalla de gestión de IT", () => {
     });
   });
 
+  it("ofrece entregar los equipos reservados, con el formulario de entrega", async () => {
+    const reservado = { id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "luis.garcia@empresa.com", devolucion: "2099-11-20" };
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([reservado])));
+    render(<GestionIT sesion={SESION} />);
+    expect(await screen.findByText("Entregar un equipo")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Entregar" })).toBeTruthy();
+  });
+
   it("enseña el mensaje de error de la API tal cual", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<GestionIT sesion={SESION} />);

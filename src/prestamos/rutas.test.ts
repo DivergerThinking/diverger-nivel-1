@@ -199,3 +199,70 @@ describe("POST /api/equipos/{id}/solicitud", () => {
     });
   });
 });
+
+describe("POST /api/equipos/{id}/entrega", () => {
+  const entregar = (id: string) => app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: con("token-it") });
+
+  it("pasa el equipo reservado a prestado con la misma persona y fecha de devolución", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await almacen.guardar("prestamos_prestamosActivos", id, {
+      estado: "reservado",
+      persona: "luis.garcia@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const respuesta = await entregar(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({
+      id,
+      nombre: "Portátil 07",
+      estado: "prestado",
+      persona: "luis.garcia@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toEqual({
+      estado: "prestado",
+      persona: "luis.garcia@empresa.com",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("responde 409 y no cambia nada si el equipo está disponible", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await entregar(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect(await almacen.obtener("prestamos_prestamosActivos", id)).toBeUndefined();
+  });
+
+  it("responde 409 y no cambia nada si el equipo ya está prestado", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await almacen.guardar("prestamos_prestamosActivos", id, {
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const respuesta = await entregar(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({ estado: "prestado" });
+  });
+
+  it("responde 404 si no existe el equipo", async () => {
+    const respuesta = await entregar("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("responde 401 sin token y no entrega nada", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await almacen.guardar("prestamos_prestamosActivos", id, {
+      estado: "reservado",
+      persona: "luis.garcia@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/entrega` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(await almacen.obtener<PrestamoActivo>("prestamos_prestamosActivos", id)).toMatchObject({ estado: "reservado" });
+  });
+});
