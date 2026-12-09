@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
 import { Aviso, EtiquetaEstado, Tabla, type Fila } from "../kit/index.js";
+import { EntregarEquipo } from "./EntregarEquipo.js";
 import { PedirEquipo } from "./PedirEquipo.js";
 
 interface EquipoDeLaLista {
@@ -37,10 +38,19 @@ function filaDe(equipo: EquipoDeLaLista): Fila {
 
 /**
  * Enseña los equipos con GET /api/equipos: su estado y, si están reservados o prestados, la persona y la fecha de
- * devolución. Con `conPedir`, debajo enseña el formulario para pedir uno de los disponibles (HU-SOL-01). Si la API falla,
- * enseña su mensaje tal cual con el Aviso del sistema de diseño (web/kit/, ADR 0058 del harness).
+ * devolución. Con `conPedir`, debajo enseña el formulario para pedir uno de los disponibles (HU-SOL-01); con `conEntregar`,
+ * el de entregar uno de los reservados (HU-SOL-03). Si la API falla, enseña su mensaje tal cual con el Aviso del sistema de
+ * diseño (web/kit/, ADR 0058 del harness).
  */
-export function ListaEquipos({ sesion, conPedir = false }: { sesion: Sesion; conPedir?: boolean }) {
+export function ListaEquipos({
+  sesion,
+  conPedir = false,
+  conEntregar = false,
+}: {
+  sesion: Sesion;
+  conPedir?: boolean;
+  conEntregar?: boolean;
+}) {
   const [equipos, setEquipos] = useState<EquipoDeLaLista[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,6 +81,13 @@ export function ListaEquipos({ sesion, conPedir = false }: { sesion: Sesion; con
           sesion={sesion}
           disponibles={equipos.filter((equipo) => equipo.estado === "disponible")}
           alPedir={cargar}
+        />
+      )}
+      {conEntregar && equipos && (
+        <EntregarEquipo
+          sesion={sesion}
+          reservados={equipos.filter((equipo) => equipo.estado === "reservado")}
+          alEntregar={cargar}
         />
       )}
     </section>

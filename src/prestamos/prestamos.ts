@@ -17,6 +17,9 @@ export interface PrestamoActivo {
 /** El resultado de pedir un equipo: el equipo reservado, o por qué no se ha podido (HU-SOL-01). */
 export type ResultadoSolicitud = { ok: true; equipo: EquipoConEstado } | { ok: false; motivo: "no-existe" | "no-disponible" };
 
+/** El resultado de entregar un equipo: el equipo prestado, o por qué no se ha podido (HU-SOL-03). */
+export type ResultadoEntrega = { ok: true; equipo: EquipoConEstado } | { ok: false; motivo: "no-existe" | "no-reservado" };
+
 const PRESTAMOS_ACTIVOS = "prestamos_prestamosActivos";
 
 /** Todos los equipos con su estado: disponible si no tienen préstamo activo; si no, el de su préstamo. */
@@ -50,6 +53,23 @@ export async function solicitarEquipo(almacen: Almacen, id: string, persona: str
     const prestamo: PrestamoActivo = { estado: "reservado", persona, devolucion };
     tx.guardar(PRESTAMOS_ACTIVOS, id, prestamo);
     return { ok: true, equipo: { id, nombre: equipo.nombre, ...prestamo } };
+  });
+}
+
+/**
+ * Entrega un equipo reservado: pasa a prestado con la misma persona y fecha de devolución de la solicitud (HU-SOL-03).
+ * Se comprueba dentro de la transacción que sigue reservado, para que no se entregue dos veces ni se entregue lo que IT
+ * ya ha devuelto.
+ */
+export async function entregarEquipo(almacen: Almacen, id: string): Promise<ResultadoEntrega> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) return { ok: false, motivo: "no-existe" };
+  return almacen.transaccion<ResultadoEntrega>(async (tx) => {
+    const prestamo = await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, id);
+    if (prestamo?.estado !== "reservado") return { ok: false, motivo: "no-reservado" };
+    const entregado: PrestamoActivo = { ...prestamo, estado: "prestado" };
+    tx.guardar(PRESTAMOS_ACTIVOS, id, entregado);
+    return { ok: true, equipo: { id, nombre: equipo.nombre, ...entregado } };
   });
 }
 

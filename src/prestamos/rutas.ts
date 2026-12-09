@@ -6,7 +6,7 @@ import type { OpcionesContexto } from "../../lib/datos.js";
 import type { components } from "./api.gen.js";
 import { esFechaReal } from "./fechas.js";
 import { soloIT } from "./it.js";
-import { equiposConEstado, hoyEnMadrid, listarVencidos, solicitarEquipo } from "./prestamos.js";
+import { entregarEquipo, equiposConEstado, hoyEnMadrid, listarVencidos, solicitarEquipo } from "./prestamos.js";
 
 type Solicitud = components["schemas"]["Solicitud"];
 
@@ -39,10 +39,20 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, opciones) => {
 
   app.get("/api/prestamos/vencidos", { preHandler: soloIT }, () => listarVencidos(opciones.almacen, hoyEnMadrid()));
 
-  // Las operaciones de IT que quedan por construir (entregar, prestar, apuntar la devolución y el historial) ya
-  // comprueban que la cuenta es de IT. Lo que hacen lo añaden sus historias; hasta entonces, responden 501.
+  // Entregar un equipo reservado (HU-SOL-03): pasa a prestado con la misma persona y fecha. Solo IT (la guardia soloIT).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", { preHandler: soloIT }, async (request, reply) => {
+    const resultado = await entregarEquipo(opciones.almacen, request.params.id);
+    if (!resultado.ok) {
+      return resultado.motivo === "no-existe"
+        ? reply.code(404).send({ error: "No existe el equipo" })
+        : reply.code(409).send({ error: "El equipo no está reservado" });
+    }
+    return resultado.equipo;
+  });
+
+  // Las operaciones de IT que quedan por construir (prestar, apuntar la devolución y el historial) ya comprueban que la
+  // cuenta es de IT. Lo que hacen lo añaden sus historias; hasta entonces, responden 501.
   const pendiente = { error: "Esta operación todavía no está disponible." };
-  app.post("/api/equipos/:id/entrega", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
   app.post("/api/equipos/:id/prestamo", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
   app.post("/api/equipos/:id/devolucion", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
   app.get("/api/equipos/:id/historial", { preHandler: soloIT }, (_request, reply) => reply.code(501).send(pendiente));
