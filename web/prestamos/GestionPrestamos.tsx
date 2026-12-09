@@ -24,7 +24,8 @@ const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message
  * IT ve los equipos con su estado, persona y fecha de devolución (GET /api/equipos) y, en cada uno, la acción que
  * corresponde a su estado: un equipo reservado lo entrega (POST /api/equipos/{id}/entrega) y pasa a prestado con la
  * misma persona y fecha; uno disponible lo presta en el mostrador a una persona con su fecha de devolución
- * (POST /api/equipos/{id}/prestamo). Si la API falla, su mensaje.
+ * (POST /api/equipos/{id}/prestamo), y de uno prestado apunta la devolución (POST /api/equipos/{id}/devolucion) y
+ * vuelve a estar disponible, sin persona ni fecha. Si la API falla, su mensaje.
  */
 export function GestionPrestamos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -61,6 +62,23 @@ export function GestionPrestamos({ sesion }: { sesion: Sesion }) {
       .then((equipo) => {
         actualizar(equipo);
         setHecho(`«${equipo.nombre}» entregado a ${equipo.persona ?? ""} hasta el ${equipo.devolucion ?? ""}.`);
+      })
+      .catch((motivo: unknown) => {
+        setError(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setEnviando(false);
+      });
+  };
+
+  const devolver = (elegido: Equipo) => {
+    setEnviando(true);
+    setError(null);
+    setHecho(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(elegido.id)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        actualizar(equipo);
+        setHecho(`«${equipo.nombre}» devuelto: ya está disponible.`);
       })
       .catch((motivo: unknown) => {
         setError(mensajeDe(motivo));
@@ -122,7 +140,16 @@ export function GestionPrestamos({ sesion }: { sesion: Sesion }) {
         </Boton>
       );
     }
-    return "";
+    return (
+      <Boton
+        desactivado={enviando}
+        alPulsar={() => {
+          devolver(e);
+        }}
+      >
+        Apuntar la devolución
+      </Boton>
+    );
   };
 
   const filas: Fila[] = (equipos ?? []).map((e) => ({

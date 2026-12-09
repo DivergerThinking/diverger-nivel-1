@@ -152,6 +152,47 @@ describe("pantalla Gestión de préstamos: prestar un equipo en el mostrador (HU
   });
 });
 
+describe("pantalla Gestión de préstamos: apuntar la devolución de un equipo (HU-PRE-04)", () => {
+  const PRESTADO = { id: "pc-07", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+
+  it("apunta la devolución del «Portátil 07» prestado con el token de la sesión y lo enseña disponible, sin persona ni devolución", async () => {
+    const fetch = apiCon([PRESTADO], respuesta({ id: "pc-07", nombre: "Portátil 07", estado: "disponible" }));
+    render(<GestionPrestamos sesion={SESION} />);
+    await screen.findByText("Portátil 07");
+    fireEvent.click(within(fila("Portátil 07")).getByRole("button", { name: "Apuntar la devolución" }));
+    expect(await screen.findByText("«Portátil 07» devuelto: ya está disponible.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pc-07/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    const portatil = fila("Portátil 07");
+    expect(within(portatil).getByText("disponible")).toBeTruthy();
+    expect(within(portatil).queryByText("ana.perez@empresa.com")).toBeNull();
+    expect(within(portatil).queryByText("2099-11-20")).toBeNull();
+    expect(within(portatil).queryByRole("button", { name: "Apuntar la devolución" })).toBeNull();
+    expect(within(portatil).getByRole("button", { name: "Prestar" })).toBeTruthy();
+  });
+
+  it("solo ofrece apuntar la devolución de los equipos prestados", async () => {
+    apiCon([RESERVADO, { id: "mo-03", nombre: "Monitor 03", estado: "disponible" }, { ...PRESTADO, id: "pr-02", nombre: "Proyector 02" }], respuesta({}));
+    render(<GestionPrestamos sesion={SESION} />);
+    await screen.findByText("Proyector 02");
+    expect(within(fila("Proyector 02")).getByRole("button", { name: "Apuntar la devolución" })).toBeTruthy();
+    expect(within(fila("Portátil 07")).queryByRole("button", { name: "Apuntar la devolución" })).toBeNull();
+    expect(within(fila("Monitor 03")).queryByRole("button", { name: "Apuntar la devolución" })).toBeNull();
+  });
+
+  it.each([
+    [409, "El equipo no está prestado"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("enseña tal cual el %i «%s» de la API", async (status, mensaje) => {
+    apiCon([PRESTADO], respuesta({ error: mensaje }, status));
+    render(<GestionPrestamos sesion={SESION} />);
+    await screen.findByText("Portátil 07");
+    fireEvent.click(within(fila("Portátil 07")).getByRole("button", { name: "Apuntar la devolución" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(within(fila("Portátil 07")).getByText("prestado")).toBeTruthy();
+  });
+});
+
 describe("pantalla de gestión de préstamos en el contexto prestamos", () => {
   it("solo se enseña a quien puede leer los préstamos vencidos (IT)", async () => {
     const gestion = pantallas.find((p) => p.id === "prestamos-gestion");
