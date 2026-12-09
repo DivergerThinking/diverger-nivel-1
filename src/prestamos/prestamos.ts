@@ -33,6 +33,28 @@ export class ErrorDePrestamos extends Error {
 /** La colección del contexto, como la describe spec/contextos/prestamos/contexto.md. */
 const SITUACIONES = "prestamos_equipos";
 
+const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** El día de hoy en Madrid como AAAA-MM-DD. Se compara como texto con la fecha de devolución, que tiene el mismo formato. */
+export function hoyEnMadrid(ahora: Date = new Date()): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(ahora);
+}
+
+/** Que la fecha existe en el calendario: 2026-02-30 no existe. */
+function existeEnElCalendario(fecha: string): boolean {
+  const [anio, mes, dia] = fecha.split("-").map(Number) as [number, number, number];
+  const real = new Date(Date.UTC(anio, mes - 1, dia));
+  return real.getUTCFullYear() === anio && real.getUTCMonth() === mes - 1 && real.getUTCDate() === dia;
+}
+
+/** La fecha de devolución de una solicitud: AAAA-MM-DD, real y no anterior a hoy (RQ.009). */
+export function validarDevolucion(devolucion: string, hoy: string): void {
+  if (!FORMATO_FECHA.test(devolucion) || !existeEnElCalendario(devolucion)) {
+    throw new ErrorDePrestamos(400, "La fecha de devolución no es válida");
+  }
+  if (devolucion < hoy) throw new ErrorDePrestamos(400, "La fecha de devolución ya ha pasado");
+}
+
 /** Los equipos dados de alta con su estado: disponible si no tienen situación, y si la tienen, su persona y devolución. */
 export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoConEstado[]> {
   const equipos = await listarEquipos(almacen);
@@ -54,8 +76,16 @@ export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoCo
 /**
  * Pide un equipo libre: queda reservado a nombre de la persona hasta que IT lo entrega. La comprobación de que está libre
  * y la reserva van en la misma transacción, así que dos peticiones a la vez no salen bien las dos (ADR 0001).
+ * `hoy` es el día de Madrid contra el que se compara la devolución; por defecto, el de ahora.
  */
-export async function solicitarEquipo(almacen: Almacen, id: string, persona: string, devolucion: string): Promise<EquipoConEstado> {
+export async function solicitarEquipo(
+  almacen: Almacen,
+  id: string,
+  persona: string,
+  devolucion: string,
+  hoy: string = hoyEnMadrid(),
+): Promise<EquipoConEstado> {
+  validarDevolucion(devolucion, hoy);
   const equipo = await obtenerEquipo(almacen, id);
   if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
   const situacion: Situacion = { estado: "reservado", persona, devolucion };

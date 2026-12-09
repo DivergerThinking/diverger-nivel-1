@@ -119,6 +119,34 @@ describe("POST /api/equipos/{id}/solicitud", () => {
     expect(cuerpoDe(respuesta)).toEqual({ error: "Falta la fecha de devolución" });
   });
 
+  it("responde 400 «La fecha de devolución no es válida» si la fecha no existe en el calendario", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/solicitud",
+      headers: CABECERAS,
+      payload: { devolucion: "2099-02-30" },
+    });
+    expect(respuesta.statusCode).toBe(400);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("responde 400 «La fecha de devolución ya ha pasado» si la fecha es anterior a hoy", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/solicitud",
+      headers: CABECERAS,
+      payload: { devolucion: "2020-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(400);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "La fecha de devolución ya ha pasado" });
+  });
+
   it("responde 401 «Inicia sesión con Google.» sin token de identidad", async () => {
     const app = await servidor();
     const respuesta = await app.inject({

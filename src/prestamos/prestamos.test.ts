@@ -1,6 +1,71 @@
 import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
-import { ErrorDePrestamos, listarEquiposConEstado, solicitarEquipo } from "./prestamos.js";
+import { ErrorDePrestamos, hoyEnMadrid, listarEquiposConEstado, solicitarEquipo, validarDevolucion } from "./prestamos.js";
+
+/** El día que fija la prueba: los casos de fecha no dependen del día en que se ejecuta. */
+const HOY = "2026-12-09";
+
+describe("hoyEnMadrid", () => {
+  it("cuenta el día de Madrid, no el de UTC: a las 23:30 UTC ya es el día siguiente en Madrid", () => {
+    expect(hoyEnMadrid(new Date("2026-12-08T23:30:00Z"))).toBe("2026-12-09");
+  });
+});
+
+/** El error que lanza la función, para comprobar su código y su mensaje. */
+function errorDe(funcion: () => void): unknown {
+  try {
+    funcion();
+  } catch (error: unknown) {
+    return error;
+  }
+  return undefined;
+}
+
+describe("validarDevolucion", () => {
+  it("acepta una fecha real de hoy o de después", () => {
+    expect(() => {
+      validarDevolucion("2026-12-09", HOY);
+    }).not.toThrow();
+    expect(() => {
+      validarDevolucion("2026-12-20", HOY);
+    }).not.toThrow();
+  });
+
+  it("responde 400 «La fecha de devolución ya ha pasado» si la fecha es anterior a hoy", () => {
+    expect(
+      errorDe(() => {
+        validarDevolucion("2026-12-08", HOY);
+      }),
+    ).toMatchObject({
+      status: 400,
+      message: "La fecha de devolución ya ha pasado",
+    });
+  });
+
+  it("responde 400 «La fecha de devolución no es válida» si la fecha no existe en el calendario", () => {
+    expect(
+      errorDe(() => {
+        validarDevolucion("2026-02-30", HOY);
+      }),
+    ).toMatchObject({
+      status: 400,
+      message: "La fecha de devolución no es válida",
+    });
+  });
+
+  it("responde 400 «La fecha de devolución no es válida» si no tiene el formato AAAA-MM-DD", () => {
+    for (const formato of ["20/12/2026", "2026-12-9", "2026-12-20T00:00", "hoy"]) {
+      expect(
+        errorDe(() => {
+          validarDevolucion(formato, HOY);
+        }),
+      ).toMatchObject({
+        status: 400,
+        message: "La fecha de devolución no es válida",
+      });
+    }
+  });
+});
 
 describe("listarEquiposConEstado", () => {
   it("enseña disponible un equipo sin préstamos ni reservas, sin persona ni devolución", async () => {
@@ -88,5 +153,29 @@ describe("solicitarEquipo", () => {
     expect(resultados.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     const rechazo = resultados.find((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(rechazo?.reason).toMatchObject({ status: 409, message: "El equipo no está disponible" });
+  });
+
+  it("reserva con una devolución posterior a hoy", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    expect(await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2026-12-20", HOY)).toMatchObject({
+      estado: "reservado",
+      devolucion: "2026-12-20",
+    });
+  });
+
+  it("responde 400 «La fecha de devolución ya ha pasado» y no reserva el equipo si la devolución es anterior a hoy", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const error = await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2026-12-08", HOY).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 400, message: "La fecha de devolución ya ha pasado" });
+    expect(await listarEquiposConEstado(almacen)).toEqual([{ id: "eq-1", nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("responde 400 «La fecha de devolución no es válida» si la fecha no existe, aunque el equipo esté libre", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const error = await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2026-02-30", HOY).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 400, message: "La fecha de devolución no es válida" });
   });
 });
