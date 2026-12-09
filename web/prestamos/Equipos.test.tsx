@@ -70,11 +70,16 @@ describe("pedir un equipo en la pantalla Equipos", () => {
 
   it("llama a la solicitud con el token y la fecha, y enseña la reserva y la lista nueva", async () => {
     const reservado = { id: "e1", nombre: "Portátil 07", estado: "reservado", persona: SESION.persona.email, devolucion: "2099-11-20" };
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(respuesta(LISTA))
-      .mockResolvedValueOnce(respuesta(reservado, 201))
-      .mockResolvedValueOnce(respuesta([reservado, LISTA[1]]));
+    const listas = [respuesta(LISTA), respuesta([reservado, LISTA[1]])];
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos/e1/solicitud"
+          ? respuesta(reservado, 201)
+          : ruta === "/api/equipos"
+            ? (listas.shift() ?? respuesta([]))
+            : respuesta({ error: "Solo IT puede hacer esto." }, 403),
+      ),
+    );
     vi.stubGlobal("fetch", fetch);
     render(<Equipos sesion={SESION} />);
     await pedir("2099-11-20");
@@ -96,12 +101,79 @@ describe("pedir un equipo en la pantalla Equipos", () => {
     [409, "El equipo no está disponible", "2099-11-20"],
     [404, "No existe el equipo", "2099-11-20"],
   ])("con un %i enseña «%s» tal cual", async (status, mensaje, fecha) => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValueOnce(respuesta(LISTA)).mockResolvedValueOnce(respuesta({ error: mensaje }, status)),
+    vi.stubGlobal("fetch", (ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? respuesta(LISTA)
+          : ruta.endsWith("/solicitud")
+            ? respuesta({ error: mensaje }, status)
+            : respuesta({ error: "Solo IT puede hacer esto." }, 403),
+      ),
     );
     render(<Equipos sesion={SESION} />);
     await pedir(fecha);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+});
+
+describe("entregar un equipo reservado en la pantalla Equipos", () => {
+  const LISTA = [
+    { id: "e1", nombre: "Portátil 07", estado: "reservado", persona: "luis@example.com", devolucion: "2099-11-20" },
+    { id: "e2", nombre: "Proyector 02", estado: "disponible" },
+  ];
+
+  it("a una persona que no es de IT no le ofrece entregar", async () => {
+    vi.stubGlobal("fetch", (ruta: string) =>
+      Promise.resolve(ruta === "/api/equipos" ? respuesta(LISTA) : respuesta({ error: "Solo IT puede hacer esto." }, 403)),
+    );
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("Portátil 07")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("button", { name: "Entregar Portátil 07" })).toBeNull();
+  });
+
+  it("IT entrega el reservado con el token, ve el aviso y la lista nueva", async () => {
+    const prestado = { ...LISTA[0], estado: "prestado" };
+    const listas = [respuesta(LISTA), respuesta([prestado, LISTA[1]])];
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? (listas.shift() ?? respuesta([]))
+          : ruta === "/api/prestamos/vencidos"
+            ? respuesta([])
+            : respuesta(prestado),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={SESION} />);
+    expect(screen.queryByRole("button", { name: "Entregar Proyector 02" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Entregar Portátil 07" }));
+    expect(await screen.findByText("Portátil 07 entregado a luis@example.com hasta el 2099-11-20.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/entrega", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-ana" },
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Entregar Portátil 07" })).toBeNull();
+    });
+  });
+
+  it.each([
+    [409, "El equipo no está reservado"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("con un %i enseña «%s» tal cual", async (status, mensaje) => {
+    vi.stubGlobal("fetch", (ruta: string) =>
+      Promise.resolve(
+        ruta === "/api/equipos"
+          ? respuesta(LISTA)
+          : ruta === "/api/prestamos/vencidos"
+            ? respuesta([])
+            : respuesta({ error: mensaje }, status),
+      ),
+    );
+    render(<Equipos sesion={SESION} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Entregar Portátil 07" }));
     expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
   });
 });

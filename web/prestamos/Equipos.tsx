@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Sesion } from "../pantallas.js";
+import { api, siPuedeLlamar, type Sesion } from "../pantallas.js";
 import { Aviso, Boton, Campo, EtiquetaEstado, Formulario, Tabla } from "../kit/index.js";
 
 interface EquipoConEstado {
@@ -24,7 +24,22 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   const [errorDeSolicitud, setErrorDeSolicitud] = useState<string | null>(null);
   const [pedido, setPedido] = useState<EquipoConEstado | null>(null);
 
+  const [esDeIT, setEsDeIT] = useState(false);
+  const [entregado, setEntregado] = useState<EquipoConEstado | null>(null);
+  const [errorDeEntrega, setErrorDeEntrega] = useState<string | null>(null);
+
   const cargar = useCallback(() => api<EquipoConEstado[]>(sesion, "/api/equipos"), [sesion]);
+
+  // Las acciones de IT solo aparecen si la API deja a la persona ver los préstamos vencidos.
+  useEffect(() => {
+    let vigente = true;
+    void siPuedeLlamar("/api/prestamos/vencidos")(sesion).then((puede) => {
+      if (vigente) setEsDeIT(puede);
+    });
+    return () => {
+      vigente = false;
+    };
+  }, [sesion]);
 
   useEffect(() => {
     let vigente = true;
@@ -66,6 +81,19 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
       });
   };
 
+  const entregar = (equipo: EquipoConEstado) => {
+    setErrorDeEntrega(null);
+    setEntregado(null);
+    api<EquipoConEstado>(sesion, `/api/equipos/${encodeURIComponent(equipo.id)}/entrega`, { metodo: "POST" })
+      .then((prestado) => {
+        setEntregado(prestado);
+        return cargar().then(setEquipos);
+      })
+      .catch((motivo: unknown) => {
+        setErrorDeEntrega(mensajeDe(motivo));
+      });
+  };
+
   return (
     <section aria-labelledby="prestamos-equipos">
       <h2 id="prestamos-equipos">Equipos</h2>
@@ -93,6 +121,12 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
                     elegir(e);
                   }}
                 >{`Pedir ${e.nombre}`}</Boton>
+              ) : e.estado === "reservado" && esDeIT ? (
+                <Boton
+                  alPulsar={() => {
+                    entregar(e);
+                  }}
+                >{`Entregar ${e.nombre}`}</Boton>
               ) : (
                 ""
               ),
@@ -112,6 +146,10 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
         <Aviso tipo="exito">{`${pedido.nombre} reservado hasta el ${pedido.devolucion ?? ""}.`}</Aviso>
       )}
       {errorDeSolicitud && <Aviso tipo="error">{errorDeSolicitud}</Aviso>}
+      {entregado && (
+        <Aviso tipo="exito">{`${entregado.nombre} entregado a ${entregado.persona ?? ""} hasta el ${entregado.devolucion ?? ""}.`}</Aviso>
+      )}
+      {errorDeEntrega && <Aviso tipo="error">{errorDeEntrega}</Aviso>}
     </section>
   );
 }

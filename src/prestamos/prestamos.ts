@@ -77,6 +77,25 @@ export async function solicitarEquipo(
   });
 }
 
+/**
+ * Entrega un equipo reservado: pasa a prestado con la misma persona y fecha. El estado y la línea del historial se
+ * escriben en una sola transacción.
+ */
+export async function entregarEquipo(almacen: Almacen, id: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  return almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, id);
+    if (actual?.estado !== "reservado" || actual.persona === undefined || actual.devolucion === undefined) {
+      throw new ErrorDePrestamos(409, "El equipo no está reservado");
+    }
+    const { persona, devolucion } = actual;
+    tx.guardar(ESTADOS, id, { estado: "prestado", persona, devolucion } satisfies DocumentoEstado);
+    tx.guardar(HISTORIAL, randomUUID(), { equipo: id, persona, devolucion, estado: "prestado", alta: new Date().toISOString() });
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+  });
+}
+
 /** Los equipos con su estado; un equipo sin documento de estado está disponible. */
 export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoConEstado[]> {
   const equipos = await listarEquipos(almacen);
