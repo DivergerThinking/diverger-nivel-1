@@ -1,6 +1,6 @@
 // Lógica interna del contexto: los demás contextos no pueden importar este fichero (ADR 0002 y contexto.md).
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 
 export type Estado = "disponible" | "reservado" | "prestado";
 
@@ -17,6 +17,17 @@ export interface EquipoConEstado {
   estado: Estado;
   persona?: string;
   devolucion?: string;
+}
+
+/** El error de una regla del contexto, con el código y el mensaje que devuelve la API. */
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
 }
 
 /** La colección del contexto, como la describe spec/contextos/prestamos/contexto.md. */
@@ -38,4 +49,19 @@ export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoCo
       };
     }),
   );
+}
+
+/**
+ * Pide un equipo libre: queda reservado a nombre de la persona hasta que IT lo entrega. La comprobación de que está libre
+ * y la reserva van en la misma transacción, así que dos peticiones a la vez no salen bien las dos (ADR 0001).
+ */
+export async function solicitarEquipo(almacen: Almacen, id: string, persona: string, devolucion: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  const situacion: Situacion = { estado: "reservado", persona, devolucion };
+  await almacen.transaccion(async (tx) => {
+    if (await tx.obtener(SITUACIONES, id)) throw new ErrorDePrestamos(409, "El equipo no está disponible");
+    tx.guardar(SITUACIONES, id, situacion);
+  });
+  return { id, nombre: equipo.nombre, ...situacion };
 }

@@ -55,3 +55,78 @@ describe("GET /api/equipos", () => {
     expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
   });
 });
+
+describe("POST /api/equipos/{id}/solicitud", () => {
+  const CABECERAS = { authorization: "Bearer token-de-ana" };
+
+  it("responde 201 con el equipo reservado a nombre de la empleada con sesión", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/solicitud",
+      headers: CABECERAS,
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(201);
+    expect(cuerpoDe(respuesta)).toEqual({
+      id: "eq-1",
+      nombre: "Portátil 07",
+      estado: "reservado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+  });
+
+  it("responde 409 «El equipo no está disponible» si el equipo ya está reservado", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "reservado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/solicitud",
+      headers: CABECERAS,
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(409);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("responde 404 «No existe el equipo» si no existe", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/no-existe/solicitud",
+      headers: CABECERAS,
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(404);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("responde 400 «Falta la fecha de devolución» si no la trae", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/eq-1/solicitud", headers: CABECERAS, payload: {} });
+    expect(respuesta.statusCode).toBe(400);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Falta la fecha de devolución" });
+  });
+
+  it("responde 401 «Inicia sesión con Google.» sin token de identidad", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({
+      method: "POST",
+      url: "/api/equipos/eq-1/solicitud",
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
