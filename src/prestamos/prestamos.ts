@@ -13,6 +13,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const SOLO_IT = "Solo IT puede hacer esto.";
+export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
 /** Si el correo es de una cuenta de IT: está en CORREOS_IT (separados por comas), sin distinguir mayúsculas. */
 export function esCuentaDeIt(email: string, correosIt: string | undefined): boolean {
@@ -115,6 +116,43 @@ export async function entregarEquipo(almacen: Almacen, idEquipo: string): Promis
     if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
     return { tipo: "prestado", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion } };
   });
+}
+
+export type ResultadoPrestamo =
+  | { tipo: "prestado"; equipo: EquipoConEstado }
+  | { tipo: "error"; status: 400 | 404 | 409; error: string };
+
+/**
+ * IT presta en el mostrador un equipo disponible a una persona hasta una fecha de devolución, que puede ser anterior a
+ * hoy porque a veces se apunta con retraso. Como la solicitud, lee y escribe el estado del equipo y el préstamo en una
+ * transacción, así que de una solicitud y un préstamo a la vez sobre el mismo equipo solo sale bien uno (ADR 0001).
+ */
+export async function prestarEquipo(almacen: Almacen, idEquipo: string, cuerpo: unknown, ahora: Date): Promise<ResultadoPrestamo> {
+  const persona = personaDelCuerpo(cuerpo);
+  const devolucion = devolucionDelCuerpo(cuerpo);
+  if (persona === undefined || devolucion === undefined) return { tipo: "error", status: 400, error: FALTAN_PERSONA_O_FECHA };
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) return { tipo: "error", status: 400, error: FECHA_NO_VALIDA };
+
+  return almacen.transaccion(async (tx): Promise<ResultadoPrestamo> => {
+    const equipo = await obtenerEquipo(tx, idEquipo);
+    const ocupado = await tx.obtener<EstadoEquipo>(ESTADOS, idEquipo);
+    if (!equipo) return { tipo: "error", status: 404, error: NO_EXISTE };
+    if (ocupado) return { tipo: "error", status: 409, error: NO_DISPONIBLE };
+    const idPrestamo = randomUUID();
+    const estado: EstadoEquipo = { idEquipo, estado: "prestado", persona, devolucion, idPrestamo };
+    const prestamo: Prestamo = { id: idPrestamo, idEquipo, persona, devolucion, estado: "prestado", inicio: ahora.toISOString() };
+    tx.guardar(ESTADOS, idEquipo, estado);
+    tx.guardar(PRESTAMOS, idPrestamo, prestamo);
+    return { tipo: "prestado", equipo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion } };
+  });
+}
+
+/** La persona del cuerpo, sin espacios alrededor: undefined si falta, está vacía o no es un texto. */
+function personaDelCuerpo(cuerpo: unknown): string | undefined {
+  if (!cuerpo || typeof cuerpo !== "object") return undefined;
+  const { persona } = cuerpo as Record<string, unknown>;
+  if (typeof persona !== "string" || persona.trim() === "") return undefined;
+  return persona.trim();
 }
 
 /** La fecha de devolución del cuerpo: undefined si falta o está vacía; si no es un texto, tal cual, para rechazarla. */
