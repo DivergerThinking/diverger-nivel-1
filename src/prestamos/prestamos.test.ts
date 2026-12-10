@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import {
   devolverEquipo,
@@ -7,6 +7,7 @@ import {
   hoyEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   solicitarEquipo,
   validarDevolucion,
@@ -407,5 +408,71 @@ describe("prestarEquipo", () => {
     expect(resultados.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     const rechazo = resultados.find((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(rechazo?.reason).toMatchObject({ status: 409, message: "El equipo no está disponible" });
+  });
+});
+
+describe("obtenerHistorial", () => {
+  // Solo se fija la hora de Date: así el orden de las entradas sale de cuándo se hicieron, no del día real.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("lista los préstamos del más reciente al más antiguo, con persona, devolución y estado", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    vi.setSystemTime(new Date("2026-11-01T10:00:00Z"));
+    await prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2026-11-20");
+    vi.setSystemTime(new Date("2026-11-20T10:00:00Z"));
+    await devolverEquipo(almacen, "eq-1");
+    vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+    await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20");
+    expect(await obtenerHistorial(almacen, "eq-1")).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "reservado" },
+      { persona: "luis.gomez@empresa.com", devolucion: "2026-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("cambia el estado de la entrada al entregar y al devolver, sin crear otra", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20");
+    await entregarEquipo(almacen, "eq-1");
+    expect(await obtenerHistorial(almacen, "eq-1")).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "prestado" },
+    ]);
+    await devolverEquipo(almacen, "eq-1");
+    expect(await obtenerHistorial(almacen, "eq-1")).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("no mezcla los préstamos de otro equipo", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await almacen.guardar("equipos", "eq-2", { id: "eq-2", nombre: "Monitor 02" });
+    await prestarEquipo(almacen, "eq-2", "luis.gomez@empresa.com", "2099-11-20");
+    expect(await obtenerHistorial(almacen, "eq-1")).toEqual([]);
+  });
+
+  it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
+    const error = await obtenerHistorial(almacenEnMemoria(), "no-existe").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ErrorDePrestamos);
+    expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+
+  it("entrega una situación anterior al historial, sin entrada, y no falla al no tener que cambiarla", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "reservado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+    });
+    expect(await entregarEquipo(almacen, "eq-1")).toMatchObject({ estado: "prestado" });
+    expect(await obtenerHistorial(almacen, "eq-1")).toEqual([]);
   });
 });
