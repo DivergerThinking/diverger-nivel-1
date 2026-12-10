@@ -10,11 +10,13 @@ import {
   ErrorDePrestamos,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   solicitarEquipo,
 } from "./prestamos.js";
 
 type EquipoDelContrato = components["schemas"]["Equipo"];
+type EntradaDelContrato = components["schemas"]["EntradaHistorial"];
 
 /** Un campo de texto del cuerpo, como «devolucion» o «persona»; si falta o no es texto, vacío, y la regla responde 400. */
 function campoDelCuerpo(cuerpo: unknown, campo: string): string {
@@ -92,6 +94,18 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     if (!persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
     if (!esDeIT(persona.email)) return reply.code(403).send({ error: "Solo IT puede hacer esto." });
     return listarVencidos(almacen);
+  });
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    if (!esDeIT(persona.email)) return reply.code(403).send({ error: "Solo IT puede hacer esto." });
+    try {
+      const historial: EntradaDelContrato[] = await obtenerHistorial(almacen, request.params.id);
+      return historial;
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
   return Promise.resolve();
 };

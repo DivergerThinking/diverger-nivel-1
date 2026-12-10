@@ -468,3 +468,63 @@ describe("POST /api/equipos/{id}/prestamo", () => {
     expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
   });
 });
+
+describe("GET /api/equipos/{id}/historial", () => {
+  const CABECERAS_IT = { authorization: "Bearer token-de-it" };
+
+  /** Un equipo con dos préstamos en el historial: el de Luis, devuelto, y el de Ana, reservado, que es el más reciente. */
+  async function almacenConHistorial(): Promise<Almacen> {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Portátil 07" });
+    await almacen.guardar("prestamos", "h-1", {
+      equipo: "eq-1",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2026-11-20",
+      estado: "devuelto",
+      inicio: "2026-11-01T10:00:00.000Z",
+    });
+    await almacen.guardar("prestamos", "h-2", {
+      equipo: "eq-1",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+      estado: "reservado",
+      inicio: "2026-12-01T10:00:00.000Z",
+    });
+    return almacen;
+  }
+
+  it("responde 200 con los préstamos del más reciente al más antiguo, a IT", async () => {
+    const app = await servidor(await almacenConHistorial());
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos/eq-1/historial", headers: CABECERAS_IT });
+    expect(respuesta.statusCode).toBe(200);
+    expect(cuerpoDe(respuesta)).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "reservado" },
+      { persona: "luis.gomez@empresa.com", devolucion: "2026-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("responde 404 «No existe el equipo» a IT si el equipo no existe", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos/no-existe/historial", headers: CABECERAS_IT });
+    expect(respuesta.statusCode).toBe(404);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("responde 403 con «Solo IT puede hacer esto.» a una cuenta que no está en CORREOS_IT", async () => {
+    const app = await servidor(await almacenConHistorial());
+    const respuesta = await app.inject({
+      method: "GET",
+      url: "/api/equipos/eq-1/historial",
+      headers: { authorization: "Bearer token-de-ana" },
+    });
+    expect(respuesta.statusCode).toBe(403);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("responde 401 «Inicia sesión con Google.» sin token de identidad", async () => {
+    const app = await servidor(await almacenConHistorial());
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos/eq-1/historial" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+});

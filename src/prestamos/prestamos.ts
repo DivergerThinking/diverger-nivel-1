@@ -1,4 +1,5 @@
 // Lógica interna del contexto: los demás contextos no pueden importar este fichero (ADR 0002 y contexto.md).
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
 import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 
@@ -9,7 +10,22 @@ export interface Situacion {
   estado: "reservado" | "prestado";
   persona: string;
   devolucion: string;
+  /** El id de su entrada en el historial. Las situaciones anteriores al historial no la tienen. */
+  entrada?: string;
 }
+
+/** Un préstamo del historial: una entrada por préstamo, que cambia de estado al entregarlo y al devolverlo (RQ.008). */
+export interface EntradaDeHistorial {
+  equipo: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  /** El momento en que empezó, en ISO. Ordena el historial. */
+  inicio: string;
+}
+
+/** Lo que enseña el historial de un equipo: sin el equipo ni el momento en que empezó. */
+export type EntradaVisible = Pick<EntradaDeHistorial, "persona" | "devolucion" | "estado">;
 
 export interface EquipoConEstado {
   id: string;
@@ -32,6 +48,9 @@ export class ErrorDePrestamos extends Error {
 
 /** La colección del contexto, como la describe spec/contextos/prestamos/contexto.md. */
 const SITUACIONES = "prestamos_equipos";
+
+/** La colección del historial: una entrada por préstamo, con el id del equipo (contexto.md). */
+const HISTORIAL = "prestamos";
 
 const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -102,6 +121,19 @@ export async function listarVencidos(almacen: Almacen, hoy: string = hoyEnMadrid
 }
 
 /**
+ * El historial de un equipo, del préstamo más reciente al más antiguo (RQ.008). Si el equipo no existe, responde 404.
+ */
+export async function obtenerHistorial(almacen: Almacen, id: string): Promise<EntradaVisible[]> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  const entradas = await almacen.listar<EntradaDeHistorial>(HISTORIAL);
+  return entradas
+    .filter((entrada) => entrada.equipo === id)
+    .sort((a, b) => b.inicio.localeCompare(a.inicio))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
+}
+
+/**
  * Pide un equipo libre: queda reservado a nombre de la persona hasta que IT lo entrega. La comprobación de que está libre
  * y la reserva van en la misma transacción, así que dos peticiones a la vez no salen bien las dos (ADR 0001).
  * `hoy` es el día de Madrid contra el que se compara la devolución; por defecto, el de ahora.
@@ -135,37 +167,44 @@ export async function prestarEquipo(
   return ocupar(almacen, id, { estado: "prestado", persona: persona.trim(), devolucion });
 }
 
-/** Deja el equipo ocupado con la situación dada, si existe y está libre. Lo comparten la solicitud y el préstamo. */
-async function ocupar(almacen: Almacen, id: string, situacion: Situacion): Promise<EquipoConEstado> {
+/**
+ * Deja el equipo ocupado con la situación dada, si existe y está libre, y abre su entrada en el historial. Lo comparten la
+ * solicitud y el préstamo; la situación y su entrada se escriben en la misma transacción (ADR 0001).
+ */
+async function ocupar(almacen: Almacen, id: string, situacion: Omit<Situacion, "entrada">): Promise<EquipoConEstado> {
   const equipo = await obtenerEquipo(almacen, id);
   if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
   await almacen.transaccion(async (tx) => {
     if (await tx.obtener(SITUACIONES, id)) throw new ErrorDePrestamos(409, "El equipo no está disponible");
-    tx.guardar(SITUACIONES, id, situacion);
+    const entrada = randomUUID();
+    tx.guardar(HISTORIAL, entrada, { equipo: id, ...situacion, inicio: new Date().toISOString() });
+    tx.guardar(SITUACIONES, id, { ...situacion, entrada });
   });
   return { id, nombre: equipo.nombre, ...situacion };
 }
 
 /**
  * Entrega un equipo reservado: pasa a prestado con la misma persona y fecha de devolución de la solicitud (RQ.004).
- * Leer que está reservado y escribir el préstamo van en la misma transacción, como en la solicitud (ADR 0001).
+ * Leer que está reservado y escribir el préstamo y su entrada van en la misma transacción, como en la solicitud (ADR 0001).
  */
 export async function entregarEquipo(almacen: Almacen, id: string): Promise<EquipoConEstado> {
   const equipo = await obtenerEquipo(almacen, id);
   if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
-  const entrega = await almacen.transaccion(async (tx): Promise<Situacion> => {
+  const entrega = await almacen.transaccion(async (tx): Promise<Omit<Situacion, "entrada">> => {
     const actual = await tx.obtener<Situacion>(SITUACIONES, id);
     if (!actual || actual.estado !== "reservado") throw new ErrorDePrestamos(409, "El equipo no está reservado");
-    const prestado: Situacion = { estado: "prestado", persona: actual.persona, devolucion: actual.devolucion };
-    tx.guardar(SITUACIONES, id, prestado);
-    return prestado;
+    const entradaId = actual.entrada;
+    const entrada = entradaId === undefined ? undefined : await tx.obtener<EntradaDeHistorial>(HISTORIAL, entradaId);
+    tx.guardar(SITUACIONES, id, { ...actual, estado: "prestado" });
+    if (entradaId !== undefined && entrada) tx.guardar(HISTORIAL, entradaId, { ...entrada, estado: "prestado" });
+    return { estado: "prestado", persona: actual.persona, devolucion: actual.devolucion };
   });
   return { id, nombre: equipo.nombre, ...entrega };
 }
 
 /**
  * Apunta la devolución de un equipo prestado: se borra su situación y vuelve a estar disponible, sin persona ni fecha (RQ.006).
- * Leer que está prestado y borrar la situación van en la misma transacción, como en la entrega (ADR 0001).
+ * Leer que está prestado, borrar la situación y cerrar su entrada del historial van en la misma transacción (ADR 0001).
  */
 export async function devolverEquipo(almacen: Almacen, id: string): Promise<EquipoConEstado> {
   const equipo = await obtenerEquipo(almacen, id);
@@ -173,7 +212,10 @@ export async function devolverEquipo(almacen: Almacen, id: string): Promise<Equi
   await almacen.transaccion(async (tx) => {
     const actual = await tx.obtener<Situacion>(SITUACIONES, id);
     if (!actual || actual.estado !== "prestado") throw new ErrorDePrestamos(409, "El equipo no está prestado");
+    const entradaId = actual.entrada;
+    const entrada = entradaId === undefined ? undefined : await tx.obtener<EntradaDeHistorial>(HISTORIAL, entradaId);
     tx.borrar(SITUACIONES, id);
+    if (entradaId !== undefined && entrada) tx.guardar(HISTORIAL, entradaId, { ...entrada, estado: "devuelto" });
   });
   return { id, nombre: equipo.nombre, estado: "disponible" };
 }
