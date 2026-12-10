@@ -9,6 +9,7 @@ import {
   entregarEquipo,
   ErrorDePrestamos,
   listarEquiposConEstado,
+  listarVencidos,
   prestarEquipo,
   solicitarEquipo,
 } from "./prestamos.js";
@@ -85,6 +86,12 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;
     }
+  });
+  app.get("/api/prestamos/vencidos", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    if (!esDeIT(persona.email)) return reply.code(403).send({ error: "Solo IT puede hacer esto." });
+    return listarVencidos(almacen);
   });
   return Promise.resolve();
 };

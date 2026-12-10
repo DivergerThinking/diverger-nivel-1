@@ -78,6 +78,29 @@ export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoCo
   );
 }
 
+/** Un préstamo vencido: un equipo prestado cuya fecha de devolución ya ha pasado (RQ.007). */
+export interface Vencido {
+  id: string;
+  nombre: string;
+  persona: string;
+  devolucion: string;
+}
+
+/**
+ * Los préstamos vencidos, del más antiguo al más reciente (RQ.007). `hoy` es el día de Madrid contra el que se compara la
+ * devolución; por defecto, el de ahora.
+ */
+export async function listarVencidos(almacen: Almacen, hoy: string = hoyEnMadrid()): Promise<Vencido[]> {
+  const vencidos: Vencido[] = [];
+  for (const equipo of await listarEquiposConEstado(almacen)) {
+    const { persona, devolucion } = equipo;
+    if (equipo.estado === "prestado" && persona !== undefined && devolucion !== undefined && devolucion < hoy) {
+      vencidos.push({ id: equipo.id, nombre: equipo.nombre, persona, devolucion });
+    }
+  }
+  return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion));
+}
+
 /**
  * Pide un equipo libre: queda reservado a nombre de la persona hasta que IT lo entrega. La comprobación de que está libre
  * y la reserva van en la misma transacción, así que dos peticiones a la vez no salen bien las dos (ADR 0001).

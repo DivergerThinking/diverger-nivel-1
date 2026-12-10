@@ -6,6 +6,7 @@ import {
   ErrorDePrestamos,
   hoyEnMadrid,
   listarEquiposConEstado,
+  listarVencidos,
   prestarEquipo,
   solicitarEquipo,
   validarDevolucion,
@@ -272,6 +273,59 @@ describe("devolverEquipo", () => {
   it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
     const error = await devolverEquipo(almacenEnMemoria(), "no-existe").catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+});
+
+describe("listarVencidos", () => {
+  it("lista los equipos prestados con devolución anterior a hoy, del más antiguo al más reciente", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    await almacen.guardar("equipos", "eq-2", { id: "eq-2", nombre: "Portátil 07" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2026-12-01",
+    });
+    await almacen.guardar("prestamos_equipos", "eq-2", {
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2026-11-20",
+    });
+    expect(await listarVencidos(almacen, HOY)).toEqual([
+      { id: "eq-2", nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2026-11-20" },
+      { id: "eq-1", nombre: "Monitor 02", persona: "luis.gomez@empresa.com", devolucion: "2026-12-01" },
+    ]);
+  });
+
+  it("no lista un préstamo cuya devolución es hoy, ni los equipos reservados o disponibles", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Proyector 01" });
+    await almacen.guardar("equipos", "eq-2", { id: "eq-2", nombre: "Portátil 08" });
+    await almacen.guardar("equipos", "eq-3", { id: "eq-3", nombre: "Monitor 03" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: HOY,
+    });
+    await almacen.guardar("prestamos_equipos", "eq-2", {
+      estado: "reservado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2026-11-20",
+    });
+    expect(await listarVencidos(almacen, HOY)).toEqual([]);
+  });
+
+  it("usa el día de Madrid de ahora cuando no se le pasa uno", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2000-01-01",
+    });
+    expect(await listarVencidos(almacen)).toEqual([
+      { id: "eq-1", nombre: "Monitor 02", persona: "luis.gomez@empresa.com", devolucion: "2000-01-01" },
+    ]);
   });
 });
 
