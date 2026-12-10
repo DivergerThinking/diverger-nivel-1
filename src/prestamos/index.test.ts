@@ -68,6 +68,59 @@ describe("GET /api/equipos", () => {
   });
 });
 
+describe("GET /api/prestamos/vencidos", () => {
+  it("responde 200 con los préstamos vencidos a IT, del más antiguo al más reciente", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    await almacen.guardar("equipos", "eq-2", { id: "eq-2", nombre: "Portátil 07" });
+    await almacen.guardar("equipos", "eq-3", { id: "eq-3", nombre: "Proyector 01" });
+    await almacen.guardar("prestamos_equipos", "eq-1", {
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2000-12-01",
+    });
+    await almacen.guardar("prestamos_equipos", "eq-2", {
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2000-11-20",
+    });
+    await almacen.guardar("prestamos_equipos", "eq-3", {
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-12-09",
+    });
+    const app = await servidor(almacen);
+    const respuesta = await app.inject({
+      method: "GET",
+      url: "/api/prestamos/vencidos",
+      headers: { authorization: "Bearer token-de-it" },
+    });
+    expect(respuesta.statusCode).toBe(200);
+    expect(cuerpoDe(respuesta)).toEqual([
+      { id: "eq-2", nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2000-11-20" },
+      { id: "eq-1", nombre: "Monitor 02", persona: "luis.gomez@empresa.com", devolucion: "2000-12-01" },
+    ]);
+  });
+
+  it("responde 403 con «Solo IT puede hacer esto.» a una cuenta que no está en CORREOS_IT", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({
+      method: "GET",
+      url: "/api/prestamos/vencidos",
+      headers: { authorization: "Bearer token-de-ana" },
+    });
+    expect(respuesta.statusCode).toBe(403);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("responde 401 «Inicia sesión con Google.» sin token de identidad", async () => {
+    const app = await servidor();
+    const respuesta = await app.inject({ method: "GET", url: "/api/prestamos/vencidos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(cuerpoDe(respuesta)).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 describe("POST /api/equipos/{id}/solicitud", () => {
   const CABECERAS = { authorization: "Bearer token-de-ana" };
 
