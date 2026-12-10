@@ -139,3 +139,18 @@ export async function entregarEquipo(almacen: Almacen, id: string): Promise<Equi
   });
   return { id, nombre: equipo.nombre, ...entrega };
 }
+
+/**
+ * Apunta la devolución de un equipo prestado: se borra su situación y vuelve a estar disponible, sin persona ni fecha (RQ.006).
+ * Leer que está prestado y borrar la situación van en la misma transacción, como en la entrega (ADR 0001).
+ */
+export async function devolverEquipo(almacen: Almacen, id: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, "No existe el equipo");
+  await almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<Situacion>(SITUACIONES, id);
+    if (!actual || actual.estado !== "prestado") throw new ErrorDePrestamos(409, "El equipo no está prestado");
+    tx.borrar(SITUACIONES, id);
+  });
+  return { id, nombre: equipo.nombre, estado: "disponible" };
+}

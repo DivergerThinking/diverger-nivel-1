@@ -5,6 +5,7 @@ import type { OpcionesContexto } from "../../lib/datos.js";
 import type { components } from "./api.gen.js";
 import { esDeIT } from "./it.js";
 import {
+  devolverEquipo,
   entregarEquipo,
   ErrorDePrestamos,
   listarEquiposConEstado,
@@ -67,6 +68,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       const entregado = await entregarEquipo(almacen, request.params.id);
       const prestado: EquipoDelContrato = entregado;
       return await reply.code(200).send(prestado);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: "Inicia sesión con Google." });
+    if (!esDeIT(persona.email)) return reply.code(403).send({ error: "Solo IT puede hacer esto." });
+    try {
+      const devuelto = await devolverEquipo(almacen, request.params.id);
+      const disponible: EquipoDelContrato = devuelto;
+      return await reply.code(200).send(disponible);
     } catch (error) {
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;
