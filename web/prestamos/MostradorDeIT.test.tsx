@@ -76,6 +76,47 @@ describe("pantalla Mostrador de IT: entregar", () => {
   });
 });
 
+describe("pantalla Mostrador de IT: apuntar la devolución", () => {
+  const LISTA_CON_PRESTADO = [
+    { id: "eq-1", nombre: "Monitor 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+  ];
+
+  it("al pulsar Apuntar devolución llama a la devolución con el token de la sesión y enseña el equipo disponible", async () => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta.endsWith("/devolucion")
+          ? respuesta({ id: "eq-1", nombre: "Monitor 02", estado: "disponible" })
+          : respuesta(LISTA_CON_PRESTADO),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<MostradorDeIT sesion={SESION} />);
+    await screen.findByRole("grid", { name: "Equipos para el mostrador" });
+    fireEvent.click(screen.getByRole("button", { name: "Apuntar devolución" }));
+    expect(await screen.findByText("disponible")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apuntar devolución" })).toBeNull();
+    expect(screen.queryByText("luis.gomez@empresa.com")).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-1/devolucion", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it" },
+    });
+  });
+
+  it("enseña tal cual el mensaje de error de la API al apuntar la devolución de un equipo que no está prestado", async () => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(
+        ruta.endsWith("/devolucion") ? respuesta({ error: "El equipo no está prestado" }, 409) : respuesta(LISTA_CON_PRESTADO),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<MostradorDeIT sesion={SESION} />);
+    await screen.findByRole("grid", { name: "Equipos para el mostrador" });
+    fireEvent.click(screen.getByRole("button", { name: "Apuntar devolución" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está prestado");
+    expect(screen.getByRole("button", { name: "Apuntar devolución" })).toBeTruthy();
+  });
+});
+
 describe("pantalla Mostrador de IT: prestar en el mostrador", () => {
   it("presta un equipo disponible con la persona y la devolución de los campos, con el token de la sesión", async () => {
     const fetch = vi.fn((ruta: string) =>

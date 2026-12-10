@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import {
+  devolverEquipo,
   entregarEquipo,
   ErrorDePrestamos,
   hoyEnMadrid,
@@ -230,6 +231,46 @@ describe("entregarEquipo", () => {
 
   it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
     const error = await entregarEquipo(almacenEnMemoria(), "no-existe").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+});
+
+describe("devolverEquipo", () => {
+  it("deja disponible un equipo prestado, sin persona ni devolución", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    await prestarEquipo(almacen, "eq-1", "luis.gomez@empresa.com", "2099-11-20");
+    expect(await devolverEquipo(almacen, "eq-1")).toEqual({ id: "eq-1", nombre: "Monitor 02", estado: "disponible" });
+    expect(await listarEquiposConEstado(almacen)).toEqual([{ id: "eq-1", nombre: "Monitor 02", estado: "disponible" }]);
+  });
+
+  it("responde 409 «El equipo no está prestado» si el equipo está disponible", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    const error = await devolverEquipo(almacen, "eq-1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ErrorDePrestamos);
+    expect(error).toMatchObject({ status: 409, message: "El equipo no está prestado" });
+  });
+
+  it("responde 409 «El equipo no está prestado» si el equipo solo está reservado, y no lo libera", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar("equipos", "eq-1", { id: "eq-1", nombre: "Monitor 02" });
+    await solicitarEquipo(almacen, "eq-1", "ana.perez@empresa.com", "2099-11-20");
+    const error = await devolverEquipo(almacen, "eq-1").catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 409, message: "El equipo no está prestado" });
+    expect(await listarEquiposConEstado(almacen)).toEqual([
+      {
+        id: "eq-1",
+        nombre: "Monitor 02",
+        estado: "reservado",
+        persona: "ana.perez@empresa.com",
+        devolucion: "2099-11-20",
+      },
+    ]);
+  });
+
+  it("responde 404 «No existe el equipo» si el equipo no está dado de alta", async () => {
+    const error = await devolverEquipo(almacenEnMemoria(), "no-existe").catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 404, message: "No existe el equipo" });
   });
 });
