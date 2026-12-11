@@ -4,7 +4,16 @@ import { verificadorGoogle, type Persona } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas } from "./index.js";
-import { correosDeIT, esDeIT, esFechaValida, hoyEnMadrid, listarEquipos, listarVencidos, sinPermisoDeIT } from "./prestamos.js";
+import {
+  correosDeIT,
+  devolucionDe,
+  esDeIT,
+  esFechaValida,
+  hoyEnMadrid,
+  listarEquipos,
+  listarVencidos,
+  sinPermisoDeIT,
+} from "./prestamos.js";
 
 interface DatosDelToken {
   aud: string;
@@ -47,7 +56,14 @@ afterEach(async () => {
   await app?.close();
   app = undefined;
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
+
+/** Fija el reloj del test en el instante indicado; solo la fecha, para que el servidor siga con sus temporizadores. */
+function relojEn(instante: string) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(instante));
+}
 
 /** El servidor de la aplicación con la verificación de Google y solo este contexto. */
 async function aplicacion(almacen: Almacen): Promise<FastifyInstance> {
@@ -339,6 +355,72 @@ describe("pedir un equipo disponible (HU-PRE-01)", () => {
     expect(esFechaValida("2099-02-29")).toBe(false);
     expect(esFechaValida("2099-13-01")).toBe(false);
     expect(esFechaValida("20/11/2099")).toBe(false);
+  });
+});
+
+describe("validar la fecha de devolución al pedir un equipo (HU-PRE-05)", () => {
+  // 2020-11-19T23:30:00Z ya es 2020-11-20 en Madrid.
+  const HOY_EN_MADRID = "2020-11-19T23:30:00Z";
+
+  it("con devolucion igual a hoy en Madrid recibe 201 reservado con esa devolucion", async () => {
+    relojEn(HOY_EN_MADRID);
+    const almacen = await conPortatil();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07", { devolucion: "2020-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({
+      id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2020-11-20",
+    });
+  });
+
+  it("con devolucion anterior a hoy en Madrid recibe 400 «La fecha de devolución ya ha pasado» y no reserva nada", async () => {
+    relojEn(HOY_EN_MADRID);
+    const almacen = await conPortatil();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07", { devolucion: "2020-11-19" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    expect(await almacen.listar("prestamos_prestamos")).toEqual([]);
+    expect(await listarEquipos(almacen)).toEqual([{ id: "pc-07", nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("con devolucion 2026-02-30 recibe 400 «La fecha de devolución no es válida»", async () => {
+    relojEn(HOY_EN_MADRID);
+    const almacen = await conPortatil();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07", { devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+    expect(await almacen.listar("prestamos_prestamos")).toEqual([]);
+  });
+
+  it("sin devolucion recibe 400 «Falta la fecha de devolución»", async () => {
+    const almacen = await conPortatil();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07");
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+    expect(await almacen.listar("prestamos_prestamos")).toEqual([]);
+  });
+
+  it("devolucionDe: falta, no es válida, ya ha pasado o vale, por ese orden", () => {
+    const motivo = (cuerpo: unknown, hoy: string) => {
+      try {
+        return devolucionDe(cuerpo, hoy);
+      } catch (error: unknown) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    expect(motivo({ devolucion: "" }, "2020-11-20")).toBe("Falta la fecha de devolución");
+    expect(motivo(null, "2020-11-20")).toBe("Falta la fecha de devolución");
+    expect(motivo({ devolucion: 20201120 }, "2020-11-20")).toBe("La fecha de devolución no es válida");
+    expect(motivo({ devolucion: "2020-02-30" }, "2020-11-20")).toBe("La fecha de devolución no es válida");
+    expect(motivo({ devolucion: "2020-11-19" }, "2020-11-20")).toBe("La fecha de devolución ya ha pasado");
+    expect(motivo({ devolucion: "2020-11-20" }, "2020-11-20")).toBe("2020-11-20");
+    expect(motivo({ devolucion: "2099-11-20" }, "2020-11-20")).toBe("2099-11-20");
+  });
+
+  it("el préstamo de mostrador sigue aceptando una devolución anterior a hoy", async () => {
+    relojEn(HOY_EN_MADRID);
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await prestar(await servidor(await conMonitor(), IT_MAYUSCULAS), "mon-03", { persona: ANA.email, devolucion: "2020-11-19" });
+    expect(respuesta.statusCode).toBe(201);
   });
 });
 
