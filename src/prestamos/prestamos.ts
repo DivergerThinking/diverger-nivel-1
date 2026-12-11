@@ -14,6 +14,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const FALTA_LA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un error de una operación de préstamos, con el código HTTP y el mensaje del contrato. */
 export class ErrorDePrestamos extends Error {
@@ -140,6 +141,23 @@ export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: s
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     tx.guardar(OCUPACIONES, equipoId, { prestamoId: prestamo.id } satisfies Ocupacion);
     return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+  });
+}
+
+/**
+ * Entrega un equipo reservado (HU-PRE-02): su préstamo activo pasa a prestado con la misma persona y fecha de devolución
+ * de la solicitud. En una transacción, para que no se entregue a la vez que cambia de estado. 404 si el equipo no está
+ * dado de alta; 409 si no tiene una reserva activa.
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<EquipoConEstado> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, equipoId);
+    const activo = ocupacion ? await tx.obtener<Prestamo>(PRESTAMOS, ocupacion.prestamoId) : undefined;
+    if (!activo || activo.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    tx.guardar(PRESTAMOS, activo.id, { ...activo, estado: "prestado" } satisfies Prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: activo.persona, devolucion: activo.devolucion };
   });
 }
 
