@@ -15,6 +15,7 @@ export const NO_DISPONIBLE = "El equipo no está disponible";
 export const FALTA_LA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
 
 /** Un error de una operación de préstamos, con el código HTTP y el mensaje del contrato. */
 export class ErrorDePrestamos extends Error {
@@ -117,11 +118,33 @@ export function devolucionDe(cuerpo: unknown): string {
 }
 
 /**
- * Reserva un equipo disponible a nombre de quien lo pide (HU-PRE-01). En una transacción lee la ocupación del equipo y,
- * si no tiene un préstamo activo, guarda el préstamo y la ocupación: así dos solicitudes a la vez no lo reservan dos
- * veces. 404 si el equipo no está dado de alta; 409 si está reservado o prestado.
+ * La persona y la fecha de devolución del cuerpo de un préstamo de mostrador (HU-PRE-03), o el error 400 del contrato:
+ * «Faltan la persona o la fecha de devolución» si falta alguna y «La fecha de devolución no es válida» si no es un día
+ * que existe. La fecha puede ser anterior a hoy: IT apunta a veces los préstamos con retraso.
  */
-export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: string, devolucion: string): Promise<EquipoConEstado> {
+export function prestamoMostradorDe(cuerpo: unknown): { persona: string; devolucion: string } {
+  const datos = cuerpo && typeof cuerpo === "object" ? (cuerpo as { persona?: unknown; devolucion?: unknown }) : {};
+  const persona = typeof datos.persona === "string" ? datos.persona.trim() : "";
+  const { devolucion } = datos;
+  if (persona === "" || devolucion === undefined || devolucion === null || devolucion === "") {
+    throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_DEVOLUCION);
+  }
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+  return { persona, devolucion };
+}
+
+/**
+ * Ocupa un equipo disponible con un préstamo nuevo en el estado indicado. En una transacción lee la ocupación del equipo
+ * y, si no tiene un préstamo activo, guarda el préstamo y la ocupación: así dos peticiones a la vez (solicitudes o
+ * préstamos de mostrador) no lo ocupan dos veces. 404 si el equipo no está dado de alta; 409 si está reservado o prestado.
+ */
+async function ocuparEquipo(
+  almacen: Almacen,
+  equipoId: string,
+  persona: string,
+  devolucion: string,
+  estado: "reservado" | "prestado",
+): Promise<EquipoConEstado> {
   return almacen.transaccion(async (tx) => {
     const equipo = await obtenerEquipo(tx, equipoId);
     if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
@@ -135,13 +158,26 @@ export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: s
       equipoId,
       persona,
       devolucion,
-      estado: "reservado",
+      estado,
       creado: new Date().toISOString(),
     };
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     tx.guardar(OCUPACIONES, equipoId, { prestamoId: prestamo.id } satisfies Ocupacion);
-    return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+    return { id: equipo.id, nombre: equipo.nombre, estado, persona, devolucion };
   });
+}
+
+/** Reserva un equipo disponible a nombre de quien lo pide (HU-PRE-01). 404 si no existe; 409 si no está disponible. */
+export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: string, devolucion: string): Promise<EquipoConEstado> {
+  return ocuparEquipo(almacen, equipoId, persona, devolucion, "reservado");
+}
+
+/**
+ * Presta en el mostrador un equipo disponible a la persona indicada, sin solicitud previa (HU-PRE-03). 404 si no existe;
+ * 409 si está reservado o prestado, también si llega a la vez que una solicitud del mismo equipo.
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, persona: string, devolucion: string): Promise<EquipoConEstado> {
+  return ocuparEquipo(almacen, equipoId, persona, devolucion, "prestado");
 }
 
 /**

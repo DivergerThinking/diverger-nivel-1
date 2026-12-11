@@ -106,6 +106,96 @@ describe("entregar un equipo reservado (HU-PRE-02)", () => {
   });
 });
 
+const MONITOR_DISPONIBLE = { id: "mon-03", nombre: "Monitor 03", estado: "disponible" };
+
+/**
+ * Un fetch que da los equipos (solo el «Monitor 03» disponible) a GET /api/equipos, los vencidos indicados a
+ * GET /api/prestamos/vencidos (antes y después de prestar) y la respuesta indicada al POST del préstamo.
+ */
+function apiConPrestamo(cuerpo: unknown, status: number, vencidosDespues: unknown[] = []) {
+  let prestado = false;
+  return vi.fn((ruta: string, opciones: { method: string }) => {
+    if (opciones.method === "POST") {
+      prestado = status === 201;
+      return Promise.resolve(respuesta(cuerpo, status));
+    }
+    if (ruta === "/api/prestamos/vencidos") return Promise.resolve(respuesta(prestado ? vencidosDespues : []));
+    return Promise.resolve(respuesta([MONITOR_DISPONIBLE]));
+  });
+}
+
+async function prestar(persona: string, devolucion: string) {
+  await screen.findByRole("form", { name: "Prestar un equipo en el mostrador" });
+  fireEvent.change(screen.getByLabelText("Persona"), { target: { value: persona } });
+  fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+  fireEvent.submit(screen.getByRole("form", { name: "Prestar un equipo en el mostrador" }));
+}
+
+describe("prestar un equipo en el mostrador (HU-PRE-03)", () => {
+  it("presta el «Monitor 03» a ana.perez@empresa.com hasta el 2099-11-20 con el token de la sesión y lo enseña prestado", async () => {
+    const fetch = apiConPrestamo({ ...MONITOR_DISPONIBLE, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, 201);
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SESION_IT} />);
+    await prestar("ana.perez@empresa.com", "2099-11-20");
+    const aviso = await screen.findByRole("status");
+    expect(aviso.textContent).toBe("«Monitor 03» prestado a ana.perez@empresa.com hasta el 2099-11-20.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/mon-03/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }),
+    });
+    const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
+    expect(tabla.textContent).toContain("prestado");
+    expect(tabla.textContent).toContain("ana.perez@empresa.com");
+    expect(tabla.textContent).not.toContain("disponible");
+    // Ya no queda ningún equipo disponible que prestar.
+    expect(screen.queryByRole("form", { name: "Prestar un equipo en el mostrador" })).toBeNull();
+  });
+
+  it("un préstamo con la devolución ya pasada aparece marcado como vencido", async () => {
+    const prestado = { ...MONITOR_DISPONIBLE, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2020-11-20" };
+    vi.stubGlobal("fetch", apiConPrestamo(prestado, 201, [{ id: "mon-03", nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2020-11-20" }]));
+    render(<Mostrador sesion={SESION_IT} />);
+    await prestar("ana.perez@empresa.com", "2020-11-20");
+    await screen.findByText("prestado (vencido)");
+  });
+
+  it("si la API responde 400 enseña «Faltan la persona o la fecha de devolución» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConPrestamo({ error: "Faltan la persona o la fecha de devolución" }, 400));
+    render(<Mostrador sesion={SESION_IT} />);
+    await prestar("", "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("Faltan la persona o la fecha de devolución");
+  });
+
+  it("si la API responde 400 por la fecha enseña «La fecha de devolución no es válida» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConPrestamo({ error: "La fecha de devolución no es válida" }, 400));
+    render(<Mostrador sesion={SESION_IT} />);
+    await prestar("ana.perez@empresa.com", "2026-02-30");
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución no es válida");
+  });
+
+  it("si la API responde 409 enseña «El equipo no está disponible» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConPrestamo({ error: "El equipo no está disponible" }, 409));
+    render(<Mostrador sesion={SESION_IT} />);
+    await prestar("ana.perez@empresa.com", "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está disponible");
+  });
+
+  it("si la API responde 404 enseña «No existe el equipo» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConPrestamo({ error: "No existe el equipo" }, 404));
+    render(<Mostrador sesion={SESION_IT} />);
+    await prestar("ana.perez@empresa.com", "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+  });
+
+  it("sin equipos disponibles no enseña el formulario de préstamo", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({}, 200));
+    render(<Mostrador sesion={SESION_IT} />);
+    await screen.findByRole("form", { name: "Entregar un equipo reservado" });
+    expect(screen.queryByRole("form", { name: "Prestar un equipo en el mostrador" })).toBeNull();
+  });
+});
+
 describe("pantalla del mostrador en el menú", () => {
   const mostrador = pantallas.find((p) => p.id === "prestamos-mostrador");
 

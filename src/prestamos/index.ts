@@ -10,6 +10,8 @@ import {
   listarEquipos,
   listarVencidos,
   pedirEquipo,
+  prestamoMostradorDe,
+  prestarEquipo,
   SIN_SESION,
   sinPermisoDeIT,
 } from "./prestamos.js";
@@ -47,6 +49,22 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     });
     if (resultado instanceof ErrorDePrestamos) return reply.code(resultado.status).send({ error: resultado.message });
     return reply.code(200).send(resultado);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", async (request, reply) => {
+    const sinPermiso = sinPermisoDeIT(request.persona, process.env.CORREOS_IT);
+    if (sinPermiso) return reply.code(sinPermiso.status).send({ error: sinPermiso.error });
+    const resultado = await Promise.resolve()
+      .then(() => {
+        const { persona, devolucion } = prestamoMostradorDe(request.body);
+        return prestarEquipo(almacen, request.params.id, persona, devolucion);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ErrorDePrestamos) return error;
+        throw error;
+      });
+    if (resultado instanceof ErrorDePrestamos) return reply.code(resultado.status).send({ error: resultado.message });
+    return reply.code(201).send(resultado);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
