@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-IT-02-prestamos",
+  "title": "Préstamos: entregar un equipo reservado (HU-IT-02)",
+  "status": "pending",
+  "story": "HU-IT-02",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-SOL-02-prestamos"]
+}
