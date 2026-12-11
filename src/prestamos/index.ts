@@ -2,7 +2,16 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { hoyEnMadrid, listarEquipos, listarVencidos, SIN_SESION, sinPermisoDeIT } from "./prestamos.js";
+import {
+  devolucionDe,
+  ErrorDePrestamos,
+  hoyEnMadrid,
+  listarEquipos,
+  listarVencidos,
+  pedirEquipo,
+  SIN_SESION,
+  sinPermisoDeIT,
+} from "./prestamos.js";
 
 /**
  * Rutas del contrato spec/contextos/prestamos/api.openapi.json. El servidor verifica el token de Google (cliente OAuth de
@@ -13,6 +22,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   app.get("/api/equipos", async (request, reply) => {
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
     return reply.code(200).send(await listarEquipos(almacen));
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: SIN_SESION });
+    const resultado = await Promise.resolve()
+      .then(() => pedirEquipo(almacen, request.params.id, persona.email, devolucionDe(request.body)))
+      .catch((error: unknown) => {
+        if (error instanceof ErrorDePrestamos) return error;
+        throw error;
+      });
+    if (resultado instanceof ErrorDePrestamos) return reply.code(resultado.status).send({ error: resultado.message });
+    return reply.code(201).send(resultado);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {

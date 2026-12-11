@@ -4,7 +4,7 @@ import { verificadorGoogle, type Persona } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas } from "./index.js";
-import { correosDeIT, esDeIT, hoyEnMadrid, listarEquipos, listarVencidos, sinPermisoDeIT } from "./prestamos.js";
+import { correosDeIT, esDeIT, esFechaValida, hoyEnMadrid, listarEquipos, listarVencidos, sinPermisoDeIT } from "./prestamos.js";
 
 interface DatosDelToken {
   aud: string;
@@ -244,5 +244,100 @@ describe("préstamos vencidos", () => {
   it("hoy es el día en Madrid", () => {
     expect(hoyEnMadrid(new Date("2020-11-19T23:30:00Z"))).toBe("2020-11-20");
     expect(hoyEnMadrid(new Date("2020-07-19T21:30:00Z"))).toBe("2020-07-19");
+  });
+});
+
+function pedir(instancia: FastifyInstance, id: string, cuerpo?: object) {
+  return instancia.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, ...(cuerpo ? { payload: cuerpo } : {}) });
+}
+
+const LUIS: Persona = { email: "luis.gomez@empresa.com", nombre: "Luis" };
+
+describe("pedir un equipo disponible (HU-PRE-01)", () => {
+  it("ana.perez@empresa.com pide el «Portátil 07» disponible con devolucion 2099-11-20 y recibe 201 reservado a su nombre", async () => {
+    const almacen = await conPortatil();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({
+      id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20",
+    });
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("el «Portátil 07» reservado a luis.gomez@empresa.com: ana.perez@empresa.com recibe 409 «El equipo no está disponible»", async () => {
+    const almacen = await conPortatil();
+    await almacen.guardar("prestamos_prestamos", "p1", {
+      id: "p1", equipoId: "pc-07", persona: LUIS.email, devolucion: "2099-11-20", estado: "reservado", creado: "2020-11-01T10:00:00.000Z",
+    });
+    await almacen.guardar("prestamos_ocupaciones", "pc-07", { prestamoId: "p1" });
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect((await listarEquipos(almacen))[0]?.persona).toBe("luis.gomez@empresa.com");
+  });
+
+  it("un equipo prestado tampoco se puede pedir", async () => {
+    const almacen = await conPrestamos();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pro-02", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("un equipo con su último préstamo devuelto vuelve a poder pedirse", async () => {
+    const almacen = await conPortatil();
+    await almacen.guardar("prestamos_prestamos", "p0", {
+      id: "p0", equipoId: "pc-07", persona: "luis.gomez@empresa.com", devolucion: "2020-11-20", estado: "devuelto", creado: "2020-10-01T10:00:00.000Z",
+    });
+    await almacen.guardar("prestamos_ocupaciones", "pc-07", { prestamoId: "p0" });
+    expect((await pedir(await servidor(almacen, ANA), "pc-07", { devolucion: "2099-11-20" })).statusCode).toBe(201);
+  });
+
+  it("POST /api/equipos/no-existe/solicitud recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await pedir(await servidor(await conPortatil(), ANA), "no-existe", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("dos solicitudes a la vez del «Portátil 07»: una recibe 201 y la otra 409 «El equipo no está disponible»", async () => {
+    const almacen = await conPortatil();
+    const instancia = await servidor(almacen, ANA);
+    const respuestas = await Promise.all([
+      pedir(instancia, "pc-07", { devolucion: "2099-11-20" }),
+      pedir(instancia, "pc-07", { devolucion: "2099-11-21" }),
+    ]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([201, 409]);
+    const rechazada = respuestas.find((r) => r.statusCode === 409);
+    expect(rechazada?.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.listar("prestamos_prestamos")).toHaveLength(1);
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    const respuesta = await pedir(await servidor(await conPortatil(), null), "pc-07", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+
+  it("sin fecha de devolución responde 400 «Falta la fecha de devolución» y no reserva nada", async () => {
+    const almacen = await conPortatil();
+    const respuesta = await pedir(await servidor(almacen, ANA), "pc-07", {});
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+    expect(await almacen.listar("prestamos_prestamos")).toEqual([]);
+  });
+
+  it("con una fecha que no existe responde 400 «La fecha de devolución no es válida»", async () => {
+    const respuesta = await pedir(await servidor(await conPortatil(), ANA), "pc-07", { devolucion: "2099-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("una fecha es válida solo si es un día que existe escrito AAAA-MM-DD", () => {
+    expect(esFechaValida("2099-11-20")).toBe(true);
+    expect(esFechaValida("2096-02-29")).toBe(true);
+    expect(esFechaValida("2099-02-29")).toBe(false);
+    expect(esFechaValida("2099-13-01")).toBe(false);
+    expect(esFechaValida("20/11/2099")).toBe(false);
   });
 });
