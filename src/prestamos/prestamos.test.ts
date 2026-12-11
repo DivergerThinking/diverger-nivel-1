@@ -341,3 +341,86 @@ describe("pedir un equipo disponible (HU-PRE-01)", () => {
     expect(esFechaValida("20/11/2099")).toBe(false);
   });
 });
+
+function entregar(instancia: FastifyInstance, id: string) {
+  return instancia.inject({ method: "POST", url: `/api/equipos/${id}/entrega` });
+}
+
+/** Un almacén con el «Portátil 07» reservado a ana.perez@empresa.com hasta el 2099-11-20. */
+async function conPortatilReservado(): Promise<Almacen> {
+  const almacen = await conPortatil();
+  await almacen.guardar("prestamos_prestamos", "p1", {
+    id: "p1", equipoId: "pc-07", persona: ANA.email, devolucion: "2099-11-20", estado: "reservado", creado: "2020-11-01T10:00:00.000Z",
+  });
+  await almacen.guardar("prestamos_ocupaciones", "pc-07", { prestamoId: "p1" });
+  return almacen;
+}
+
+describe("entregar un equipo reservado (HU-PRE-02)", () => {
+  it("el «Portátil 07» reservado a ana.perez@empresa.com hasta el 2099-11-20: IT recibe 200 prestado con la misma persona y devolución", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPortatilReservado();
+    const respuesta = await entregar(await servidor(almacen, IT_MAYUSCULAS), "pc-07");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({
+      id: "pc-07", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20",
+    });
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: "pc-07", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+    expect(await almacen.listar("prestamos_prestamos")).toHaveLength(1);
+  });
+
+  it("el «Portátil 07» disponible: IT recibe 409 «El equipo no está reservado»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPortatil();
+    const respuesta = await entregar(await servidor(almacen, IT_MAYUSCULAS), "pc-07");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect(await listarEquipos(almacen)).toEqual([{ id: "pc-07", nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("un equipo ya prestado o con su último préstamo devuelto tampoco está reservado: 409", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPrestamos();
+    await almacen.guardar("prestamos_ocupaciones", "tab-01", { prestamoId: "p4" });
+    const instancia = await servidor(almacen, IT_MAYUSCULAS);
+    for (const id of ["pro-02", "tab-01"]) {
+      const respuesta = await entregar(instancia, id);
+      expect(respuesta.statusCode).toBe(409);
+      expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    }
+  });
+
+  it("entregar dos veces el mismo equipo: la segunda recibe 409 «El equipo no está reservado»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const instancia = await servidor(await conPortatilReservado(), IT_MAYUSCULAS);
+    expect((await entregar(instancia, "pc-07")).statusCode).toBe(200);
+    const segunda = await entregar(instancia, "pc-07");
+    expect(segunda.statusCode).toBe(409);
+    expect(segunda.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("POST /api/equipos/no-existe/entrega recibe 404 «No existe el equipo»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await entregar(await servidor(await conPortatil(), IT_MAYUSCULAS), "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("ana.perez@empresa.com, que no es de IT, recibe 403 «Solo IT puede hacer esto.» y el equipo sigue reservado", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPortatilReservado();
+    const respuesta = await entregar(await servidor(almacen, ANA), "pc-07");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await listarEquipos(almacen))[0]?.estado).toBe("reservado");
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await entregar(await servidor(await conPortatilReservado(), null), "pc-07");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});

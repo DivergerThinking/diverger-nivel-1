@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, EtiquetaEstado, Tabla } from "../kit/index.js";
+import { Aviso, Boton, EtiquetaEstado, Formulario, Selector, Tabla } from "../kit/index.js";
 
 interface Equipo {
   id: string;
@@ -27,10 +27,14 @@ const COLUMNAS = [
 /**
  * Mostrador de IT (pantalla prestamos-mostrador): solo IT. Primero GET /api/prestamos/vencidos, que responde 403 a quien
  * no es de IT (HU-ACC-02); después los equipos de GET /api/equipos con su estado, marcando los prestados vencidos.
+ * IT entrega un equipo reservado con POST /api/equipos/{id}/entrega (HU-PRE-02).
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [vencidos, setVencidos] = useState<Set<string>>(new Set());
+  const [elegido, setElegido] = useState<string | null>(null);
+  const [entregado, setEntregado] = useState<Equipo | null>(null);
+  const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,6 +48,29 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
         setError(motivo instanceof Error ? motivo.message : String(motivo));
       });
   }, [sesion]);
+
+  const reservados = (equipos ?? []).filter((equipo) => equipo.estado === "reservado");
+  // Sin elegir, el primero reservado: así siempre hay un equipo en el formulario.
+  const equipoId = elegido !== null && reservados.some((equipo) => equipo.id === elegido) ? elegido : (reservados[0]?.id ?? null);
+
+  const entregar = () => {
+    if (equipoId === null) return;
+    setEnviando(true);
+    setError(null);
+    setEntregado(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(equipoId)}/entrega`, { metodo: "POST" })
+      .then((equipo) => {
+        setEntregado(equipo);
+        setEquipos((lista) => (lista ?? []).map((otro) => (otro.id === equipo.id ? equipo : otro)));
+        setElegido(null);
+      })
+      .catch((motivo: unknown) => {
+        setError(motivo instanceof Error ? motivo.message : String(motivo));
+      })
+      .finally(() => {
+        setEnviando(false);
+      });
+  };
 
   return (
     <section aria-labelledby="prestamos-mostrador">
@@ -70,7 +97,25 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
           vacia="No hay equipos dados de alta."
         />
       )}
-      {error && <Aviso tipo="error">{error}</Aviso>}
+      {reservados.length > 0 && (
+        <Formulario etiqueta="Entregar un equipo reservado" alEnviar={entregar}>
+          <Selector
+            etiqueta="Equipo reservado"
+            opciones={reservados.map((equipo) => ({ id: equipo.id, texto: `${equipo.nombre} (${equipo.persona ?? ""})` }))}
+            valor={equipoId}
+            alCambiar={setElegido}
+          />
+          <Boton variante="primario" enviar desactivado={enviando}>
+            Entregar
+          </Boton>
+        </Formulario>
+      )}
+      {entregado && (
+        <Aviso tipo="exito">
+          «{entregado.nombre}» entregado a {entregado.persona} hasta el {entregado.devolucion}.
+        </Aviso>
+      )}
+      {error &&<Aviso tipo="error">{error}</Aviso>}
     </section>
   );
 }

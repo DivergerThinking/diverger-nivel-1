@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Mostrador } from "./Mostrador.js";
 import { pantallas } from "./index.js";
@@ -57,6 +57,52 @@ describe("pantalla Mostrador de IT", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401)));
     render(<Mostrador sesion={SESION_ANA} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+  });
+});
+
+const PORTATIL_RESERVADO = { id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+
+/** Un fetch que da los vencidos y los equipos a los GET y la respuesta indicada al POST de la entrega. */
+function apiConEntrega(cuerpo: unknown, status: number) {
+  return vi.fn((ruta: string, opciones: { method: string }) => {
+    if (opciones.method === "POST") return Promise.resolve(respuesta(cuerpo, status));
+    return Promise.resolve(respuesta(ruta === "/api/prestamos/vencidos" ? [] : [PORTATIL_RESERVADO]));
+  });
+}
+
+async function entregar() {
+  const formulario = await screen.findByRole("form", { name: "Entregar un equipo reservado" });
+  fireEvent.submit(formulario);
+}
+
+describe("entregar un equipo reservado (HU-PRE-02)", () => {
+  it("entrega el «Portátil 07» con el token de la sesión y lo enseña prestado a ana.perez@empresa.com hasta el 2099-11-20", async () => {
+    const fetch = apiConEntrega({ ...PORTATIL_RESERVADO, estado: "prestado" }, 200);
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SESION_IT} />);
+    await entregar();
+    const aviso = await screen.findByRole("status");
+    expect(aviso.textContent).toBe("«Portátil 07» entregado a ana.perez@empresa.com hasta el 2099-11-20.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pc-07/entrega", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
+    expect(tabla.textContent).toContain("prestado");
+    expect(tabla.textContent).not.toContain("reservado");
+    // Ya no queda ningún equipo reservado que entregar.
+    expect(screen.queryByRole("form", { name: "Entregar un equipo reservado" })).toBeNull();
+  });
+
+  it("si la API responde 409 enseña «El equipo no está reservado» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({ error: "El equipo no está reservado" }, 409));
+    render(<Mostrador sesion={SESION_IT} />);
+    await entregar();
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está reservado");
+  });
+
+  it("sin equipos reservados no enseña el formulario de entrega", async () => {
+    vi.stubGlobal("fetch", vi.fn((ruta: string) => Promise.resolve(respuesta(ruta === "/api/prestamos/vencidos" ? VENCIDOS : EQUIPOS))));
+    render(<Mostrador sesion={SESION_IT} />);
+    await screen.findByRole("rowheader", { name: "Portátil 07" });
+    expect(screen.queryByRole("form", { name: "Entregar un equipo reservado" })).toBeNull();
   });
 });
 
