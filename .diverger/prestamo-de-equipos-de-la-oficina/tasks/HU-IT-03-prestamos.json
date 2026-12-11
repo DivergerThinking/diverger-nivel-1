@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-IT-03-prestamos",
   "title": "Préstamos: prestar un equipo en el mostrador (HU-IT-03)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-IT-03",
   "context": "prestamos",
   "modules": ["src/prestamos", "web/prestamos"],

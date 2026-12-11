@@ -9,6 +9,7 @@ import {
   hoyEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  prestarEquipo,
   SIN_SESION,
   solicitarEquipo,
   SOLO_IT,
@@ -18,6 +19,7 @@ import type { components } from "./api.gen.js";
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
 
 type Solicitud = components["schemas"]["Solicitud"];
+type PrestamoMostrador = components["schemas"]["PrestamoMostrador"];
 
 /** Un error de la API se responde con su código y el cuerpo {"error": "<mensaje>"} del anexo; el resto sigue su camino. */
 function responderError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -65,6 +67,21 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       return responderError(reply, error);
     }
   });
+
+  app.post<{ Params: { id: string }; Body: PrestamoMostrador | undefined }>(
+    "/api/equipos/:id/prestamo",
+    { preHandler: soloIt },
+    async (request, reply) => {
+      request.log.info({ operacion: "prestamos.prestarEquipo", persona: request.persona?.email, equipo: request.params.id }, "Préstamo en el mostrador");
+      const cuerpo: unknown = request.body;
+      const { persona, devolucion }: Record<string, unknown> = cuerpo && typeof cuerpo === "object" ? (cuerpo as Record<string, unknown>) : {};
+      try {
+        return await reply.code(201).send(await prestarEquipo(almacen, request.params.id, persona, devolucion));
+      } catch (error) {
+        return responderError(reply, error);
+      }
+    },
+  );
 
   app.get("/api/prestamos/vencidos", { preHandler: soloIt }, async (request) => {
     request.log.info({ operacion: "prestamos.listarVencidos", persona: request.persona?.email }, "Préstamos vencidos");
