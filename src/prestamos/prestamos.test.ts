@@ -4,7 +4,17 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
-import { esCuentaDeIt, esFechaReal, HISTORIAL, hoyEnMadrid, listarVencidos, SITUACIONES, type EntradaHistorial } from "./prestamos.js";
+import {
+  ErrorDePrestamos,
+  esCuentaDeIt,
+  esFechaReal,
+  HISTORIAL,
+  hoyEnMadrid,
+  listarVencidos,
+  SITUACIONES,
+  solicitarEquipo,
+  type EntradaHistorial,
+} from "./prestamos.js";
 
 const IT = "it@empresa.com";
 const ANA = "ana.perez@empresa.com";
@@ -117,6 +127,22 @@ describe("API exacta para el inventario de IT (EN-ACC-01)", () => {
     expect(respuesta.statusCode).toBe(400);
     expect(respuesta.json()).toEqual({ error: mensaje });
     expect(await almacen.obtener(SITUACIONES, id)).toBeUndefined();
+  });
+
+  it("HU-SOL-02 criterio 5: con hoy 2026-12-11 en Madrid, la devolución 2026-12-10 da 400 «La fecha de devolución ya ha pasado» y la de hoy vale", async () => {
+    const id = await altaDeEquipo("Portátil 07");
+    const pedida = solicitarEquipo(almacen, id, ANA, "2026-12-10", "2026-12-11");
+    await expect(pedida).rejects.toBeInstanceOf(ErrorDePrestamos);
+    await expect(pedida).rejects.toMatchObject({ status: 400, message: "La fecha de devolución ya ha pasado" });
+    expect(await almacen.obtener(SITUACIONES, id)).toBeUndefined();
+
+    expect(await solicitarEquipo(almacen, id, ANA, "2026-12-11", "2026-12-11")).toEqual({
+      id,
+      nombre: "Portátil 07",
+      estado: "reservado",
+      persona: ANA,
+      devolucion: "2026-12-11",
+    });
   });
 
   it("la solicitud sin sesión responde 401 «Inicia sesión con Google.»", async () => {
