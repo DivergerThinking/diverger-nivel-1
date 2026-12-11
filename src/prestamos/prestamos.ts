@@ -1,7 +1,8 @@
 // Lógica interna del contexto «prestamos»: los demás contextos no pueden importar este fichero.
+import { randomUUID } from "node:crypto";
 import type { Persona } from "../../lib/auth.js";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos as listarEquiposDados } from "../equipos/index.js";
+import { listarEquipos as listarEquiposDados, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
@@ -9,6 +10,21 @@ export type Vencido = components["schemas"]["Vencido"];
 
 export const SIN_SESION = "Inicia sesión con Google.";
 export const SOLO_IT = "Solo IT puede hacer esto.";
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
+export const FALTA_LA_DEVOLUCION = "Falta la fecha de devolución";
+export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
+
+/** Un error de una operación de préstamos, con el código HTTP y el mensaje del contrato. */
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
+}
 
 /** Las cuentas de IT de CORREOS_IT, separadas por comas, en minúsculas y sin espacios. */
 export function correosDeIT(valor: string | undefined): Set<string> {
@@ -80,6 +96,51 @@ export async function listarEquipos(almacen: Almacen): Promise<EquipoConEstado[]
       return { id, nombre, estado: prestamo.estado, persona: prestamo.persona, devolucion: prestamo.devolucion };
     })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/** Si el texto es un día que existe, escrito AAAA-MM-DD: 2026-02-30 no lo es. */
+export function esFechaValida(texto: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+/** La fecha de devolución del cuerpo de una solicitud, o el error 400 del contrato si falta o no es una fecha. */
+export function devolucionDe(cuerpo: unknown): string {
+  const devolucion = cuerpo && typeof cuerpo === "object" ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
+  if (devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, FALTA_LA_DEVOLUCION);
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+  return devolucion;
+}
+
+/**
+ * Reserva un equipo disponible a nombre de quien lo pide (HU-PRE-01). En una transacción lee la ocupación del equipo y,
+ * si no tiene un préstamo activo, guarda el préstamo y la ocupación: así dos solicitudes a la vez no lo reservan dos
+ * veces. 404 si el equipo no está dado de alta; 409 si está reservado o prestado.
+ */
+export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: string, devolucion: string): Promise<EquipoConEstado> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, equipoId);
+    if (ocupacion) {
+      const activo = await tx.obtener<Prestamo>(PRESTAMOS, ocupacion.prestamoId);
+      if (activo && activo.estado !== "devuelto") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    }
+    const prestamo: Prestamo = {
+      id: randomUUID(),
+      equipoId,
+      persona,
+      devolucion,
+      estado: "reservado",
+      creado: new Date().toISOString(),
+    };
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+    tx.guardar(OCUPACIONES, equipoId, { prestamoId: prestamo.id } satisfies Ocupacion);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+  });
 }
 
 /** Los préstamos `prestado` con fecha de devolución anterior a hoy, del más antiguo al más reciente. */
