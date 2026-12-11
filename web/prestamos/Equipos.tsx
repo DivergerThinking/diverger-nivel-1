@@ -20,6 +20,7 @@ const COLUMNAS = [
 /**
  * Equipos (pantalla prestamos-equipos): la lista de GET /api/equipos con el estado, la persona y la fecha de devolución,
  * y el formulario para pedir un equipo disponible con su fecha de devolución (POST /api/equipos/{id}/solicitud, HU-PRE-01).
+ * Si la fecha falta, no existe o ya ha pasado, enseña el mensaje de la API tal cual (HU-PRE-05).
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);

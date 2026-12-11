@@ -112,6 +112,7 @@ describe("pedir un equipo disponible (HU-PRE-01)", () => {
       [404, "No existe el equipo"],
       [400, "Falta la fecha de devolución"],
       [400, "La fecha de devolución no es válida"],
+      [400, "La fecha de devolución ya ha pasado"],
       [401, "Inicia sesión con Google."],
     ] as const;
     for (const [status, mensaje] of errores) {
@@ -122,6 +123,24 @@ describe("pedir un equipo disponible (HU-PRE-01)", () => {
       expect(screen.queryByRole("status")).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe("validar la fecha de devolución al pedir un equipo (HU-PRE-05)", () => {
+  it("pide con la fecha pasada que indica la persona y enseña «La fecha de devolución ya ha pasado» tal cual", async () => {
+    const fetch = apiConSolicitud({ error: "La fecha de devolución ya ha pasado" }, 400);
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={SESION_ANA} />);
+    await pedir("2020-11-19");
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución ya ha pasado");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pc-07/solicitud", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-ana", "content-type": "application/json" },
+      body: JSON.stringify({ devolucion: "2020-11-19" }),
+    });
+    // El equipo sigue disponible y se puede volver a pedir con otra fecha.
+    expect(screen.getByRole("form", { name: "Pedir un equipo" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 

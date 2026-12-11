@@ -14,6 +14,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const FALTA_LA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
+export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const NO_PRESTADO = "El equipo no está prestado";
 export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
@@ -110,11 +111,16 @@ export function esFechaValida(texto: string): boolean {
   return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
 }
 
-/** La fecha de devolución del cuerpo de una solicitud, o el error 400 del contrato si falta o no es una fecha. */
-export function devolucionDe(cuerpo: unknown): string {
+/**
+ * La fecha de devolución del cuerpo de una solicitud, o el error 400 del contrato (HU-PRE-05): «Falta la fecha de
+ * devolución» si falta, «La fecha de devolución no es válida» si no es un día que existe y «La fecha de devolución ya ha
+ * pasado» si es anterior a hoy, el día en Madrid (AAAA-MM-DD). Hoy mismo vale.
+ */
+export function devolucionDe(cuerpo: unknown, hoy: string): string {
   const devolucion = cuerpo && typeof cuerpo === "object" ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
   if (devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, FALTA_LA_DEVOLUCION);
   if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+  if (devolucion < hoy) throw new ErrorDePrestamos(400, DEVOLUCION_PASADA);
   return devolucion;
 }
 

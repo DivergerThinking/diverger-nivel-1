@@ -32,7 +32,7 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     const persona = request.persona;
     if (!persona) return reply.code(401).send({ error: SIN_SESION });
     const resultado = await Promise.resolve()
-      .then(() => pedirEquipo(almacen, request.params.id, persona.email, devolucionDe(request.body)))
+      .then(() => pedirEquipo(almacen, request.params.id, persona.email, devolucionDe(request.body, hoyEnMadrid(new Date()))))
       .catch((error: unknown) => {
         if (error instanceof ErrorDePrestamos) return error;
         throw error;
