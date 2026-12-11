@@ -10,6 +10,7 @@ import {
   esFechaReal,
   HISTORIAL,
   hoyEnMadrid,
+  listarHistorial,
   listarVencidos,
   SITUACIONES,
   solicitarEquipo,
@@ -780,6 +781,127 @@ describe("Apuntar la devolución de un equipo (HU-IT-04)", () => {
     const respuesta = await devolver("no-existe", null);
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("Consultar el historial de un equipo (HU-SEG-02)", () => {
+  const LUIS = "luis.gomez@empresa.com";
+  let app: FastifyInstance;
+  let almacen: Almacen;
+
+  beforeEach(async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    // Solo se fija la fecha, para que cada préstamo se abra en un instante distinto y lejano en el pasado.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2020-11-01T10:00:00Z"));
+    almacen = almacenEnMemoria();
+    app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      const email = request.headers["x-email"];
+      request.persona = typeof email === "string" ? { email, nombre: email } : null;
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    await app.register(rutas, { almacen });
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    await app.close();
+  });
+
+  const altaDeEquipo = async (nombre: string): Promise<string> => {
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", headers: { "x-email": IT }, payload: { nombre } });
+    expect(respuesta.statusCode).toBe(201);
+    return respuesta.json<{ id: string }>().id;
+  };
+
+  const historial = (id: string, email: string | null = IT) =>
+    app.inject({ url: `/api/equipos/${id}/historial`, headers: email ? { "x-email": email } : {} });
+
+  it("criterio 1: el «Portátil 07» prestado y devuelto por luis.gomez@empresa.com y después reservado por ana.perez@empresa.com da primero la reserva y después el préstamo devuelto", async () => {
+    const portatil = await altaDeEquipo("Portátil 07");
+    const prestamo = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${portatil}/prestamo`,
+      headers: { "x-email": IT },
+      payload: { persona: LUIS, devolucion: "2020-11-20" },
+    });
+    expect(prestamo.statusCode).toBe(201);
+    vi.setSystemTime(new Date("2020-11-19T10:00:00Z"));
+    expect((await app.inject({ method: "POST", url: `/api/equipos/${portatil}/devolucion`, headers: { "x-email": IT } })).statusCode).toBe(200);
+    vi.setSystemTime(new Date("2020-11-25T10:00:00Z"));
+    const solicitud = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, headers: { "x-email": ANA }, payload: { devolucion: "2099-11-20" } });
+    expect(solicitud.statusCode).toBe(201);
+
+    const respuesta = await historial(portatil);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: ANA, devolucion: "2099-11-20", estado: "reservado" },
+      { persona: LUIS, devolucion: "2020-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("solo da los préstamos de ese equipo, y un equipo sin préstamos tiene el historial vacío", async () => {
+    const portatil = await altaDeEquipo("Portátil 07");
+    const monitor = await altaDeEquipo("Monitor 03");
+    await app.inject({ method: "POST", url: `/api/equipos/${monitor}/prestamo`, headers: { "x-email": IT }, payload: { persona: LUIS, devolucion: "2099-11-20" } });
+
+    expect((await historial(portatil)).json()).toEqual([]);
+    expect((await historial(monitor)).json()).toEqual([{ persona: LUIS, devolucion: "2099-11-20", estado: "prestado" }]);
+  });
+
+  it("criterio 2: el historial de no-existe responde 404 con {\"error\": \"No existe el equipo\"}", async () => {
+    const respuesta = await historial("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un empleado que no está en CORREOS_IT recibe 403 «Solo IT puede hacer esto.»", async () => {
+    const portatil = await altaDeEquipo("Portátil 07");
+    const respuesta = await historial(portatil, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    const respuesta = await historial("no-existe", null);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("listarHistorial", () => {
+  it("ordena las entradas del más reciente al más antiguo y no da el id ni el equipo", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    const app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      request.persona = { email: IT, nombre: "IT" };
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    const id = (await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre: "Portátil 07" } })).json<{ id: string }>().id;
+    await app.close();
+    vi.unstubAllEnvs();
+
+    const entradas: EntradaHistorial[] = [
+      { id: "h1", idEquipo: id, persona: "a@empresa.com", devolucion: "2020-01-10", estado: "devuelto", creada: "2020-01-01T10:00:00.000Z" },
+      { id: "h3", idEquipo: id, persona: "c@empresa.com", devolucion: "2020-03-10", estado: "prestado", creada: "2020-03-01T10:00:00.000Z" },
+      { id: "h2", idEquipo: id, persona: "b@empresa.com", devolucion: "2020-02-10", estado: "devuelto", creada: "2020-02-01T10:00:00.000Z" },
+      { id: "h4", idEquipo: "otro", persona: "d@empresa.com", devolucion: "2020-04-10", estado: "reservado", creada: "2020-04-01T10:00:00.000Z" },
+    ];
+    for (const entrada of entradas) await almacen.guardar(HISTORIAL, entrada.id, entrada);
+
+    expect(await listarHistorial(almacen, id)).toEqual([
+      { persona: "c@empresa.com", devolucion: "2020-03-10", estado: "prestado" },
+      { persona: "b@empresa.com", devolucion: "2020-02-10", estado: "devuelto" },
+      { persona: "a@empresa.com", devolucion: "2020-01-10", estado: "devuelto" },
+    ]);
+    await expect(listarHistorial(almacen, "no-existe")).rejects.toMatchObject({ status: 404, message: "No existe el equipo" });
   });
 });
 

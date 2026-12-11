@@ -8,6 +8,7 @@ import {
   esCuentaDeIt,
   hoyEnMadrid,
   listarEquiposConEstado,
+  listarHistorial,
   listarVencidos,
   prestarEquipo,
   registrarDevolucion,
@@ -96,6 +97,15 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   app.get("/api/prestamos/vencidos", { preHandler: soloIt }, async (request) => {
     request.log.info({ operacion: "prestamos.listarVencidos", persona: request.persona?.email }, "Préstamos vencidos");
     return listarVencidos(almacen, hoyEnMadrid(new Date()));
+  });
+
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", { preHandler: soloIt }, async (request, reply) => {
+    request.log.info({ operacion: "prestamos.listarHistorial", persona: request.persona?.email, equipo: request.params.id }, "Historial de un equipo");
+    try {
+      return await reply.code(200).send(await listarHistorial(almacen, request.params.id));
+    } catch (error) {
+      return responderError(reply, error);
+    }
   });
   return Promise.resolve();
 };
