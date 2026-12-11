@@ -15,6 +15,7 @@ export const NO_DISPONIBLE = "El equipo no está disponible";
 export const FALTA_LA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const NO_PRESTADO = "El equipo no está prestado";
 export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
 
 /** Un error de una operación de préstamos, con el código HTTP y el mensaje del contrato. */
@@ -194,6 +195,25 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     if (!activo || activo.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
     tx.guardar(PRESTAMOS, activo.id, { ...activo, estado: "prestado" } satisfies Prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: activo.persona, devolucion: activo.devolucion };
+  });
+}
+
+/**
+ * Apunta la devolución de un equipo prestado (HU-PRE-04): su préstamo activo pasa a devuelto, y se queda para el
+ * historial, y el equipo deja de estar ocupado, así que vuelve a disponible sin persona ni fecha de devolución. En una
+ * transacción, para que no se devuelva a la vez que cambia de estado. 404 si el equipo no está dado de alta; 409 si no
+ * tiene un préstamo activo prestado (está disponible o solo reservado).
+ */
+export async function devolverEquipo(almacen: Almacen, equipoId: string): Promise<EquipoConEstado> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const ocupacion = await tx.obtener<Ocupacion>(OCUPACIONES, equipoId);
+    const activo = ocupacion ? await tx.obtener<Prestamo>(PRESTAMOS, ocupacion.prestamoId) : undefined;
+    if (!activo || activo.estado !== "prestado") throw new ErrorDePrestamos(409, NO_PRESTADO);
+    tx.guardar(PRESTAMOS, activo.id, { ...activo, estado: "devuelto" } satisfies Prestamo);
+    tx.borrar(OCUPACIONES, equipoId);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
   });
 }
 

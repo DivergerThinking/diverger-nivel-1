@@ -196,6 +196,61 @@ describe("prestar un equipo en el mostrador (HU-PRE-03)", () => {
   });
 });
 
+const MONITOR_PRESTADO = { id: "mon-03", nombre: "Monitor 03", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+
+/** Un fetch que da los equipos (solo el «Monitor 03» prestado) y ningún vencido a los GET, y la respuesta indicada al POST. */
+function apiConDevolucion(cuerpo: unknown, status: number) {
+  return vi.fn((ruta: string, opciones: { method: string }) => {
+    if (opciones.method === "POST") return Promise.resolve(respuesta(cuerpo, status));
+    return Promise.resolve(respuesta(ruta === "/api/prestamos/vencidos" ? [] : [MONITOR_PRESTADO]));
+  });
+}
+
+async function devolver() {
+  fireEvent.submit(await screen.findByRole("form", { name: "Apuntar la devolución de un equipo prestado" }));
+}
+
+describe("apuntar la devolución de un equipo (HU-PRE-04)", () => {
+  it("apunta la devolución del «Monitor 03» con el token de la sesión y lo enseña disponible, sin persona ni devolución", async () => {
+    const fetch = apiConDevolucion({ id: "mon-03", nombre: "Monitor 03", estado: "disponible" }, 200);
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SESION_IT} />);
+    await devolver();
+    const aviso = await screen.findByRole("status");
+    expect(aviso.textContent).toBe("«Monitor 03» devuelto: vuelve a estar disponible.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/mon-03/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
+    expect(tabla.textContent).toContain("disponible");
+    expect(tabla.textContent).not.toContain("prestado");
+    expect(tabla.textContent).not.toContain("ana.perez@empresa.com");
+    expect(tabla.textContent).not.toContain("2099-11-20");
+    // Ya no queda ningún equipo prestado que devolver; ahora se puede prestar.
+    expect(screen.queryByRole("form", { name: "Apuntar la devolución de un equipo prestado" })).toBeNull();
+    expect(screen.getByRole("form", { name: "Prestar un equipo en el mostrador" })).toBeTruthy();
+  });
+
+  it("si la API responde 409 enseña «El equipo no está prestado» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion({ error: "El equipo no está prestado" }, 409));
+    render(<Mostrador sesion={SESION_IT} />);
+    await devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está prestado");
+  });
+
+  it("si la API responde 403 enseña «Solo IT puede hacer esto.» tal cual", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion({ error: "Solo IT puede hacer esto." }, 403));
+    render(<Mostrador sesion={SESION_IT} />);
+    await devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe("Solo IT puede hacer esto.");
+  });
+
+  it("sin equipos prestados no enseña el formulario de devolución", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({}, 200));
+    render(<Mostrador sesion={SESION_IT} />);
+    await screen.findByRole("form", { name: "Entregar un equipo reservado" });
+    expect(screen.queryByRole("form", { name: "Apuntar la devolución de un equipo prestado" })).toBeNull();
+  });
+});
+
 describe("pantalla del mostrador en el menú", () => {
   const mostrador = pantallas.find((p) => p.id === "prestamos-mostrador");
 
