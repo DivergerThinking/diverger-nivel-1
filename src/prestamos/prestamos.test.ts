@@ -4,7 +4,7 @@ import { verificadorGoogle, type Persona } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { crearServidor } from "../../app/server.js";
 import { rutas } from "./index.js";
-import { listarEquipos } from "./prestamos.js";
+import { correosDeIT, esDeIT, hoyEnMadrid, listarEquipos, listarVencidos, sinPermisoDeIT } from "./prestamos.js";
 
 interface DatosDelToken {
   aud: string;
@@ -39,11 +39,14 @@ vi.mock("google-auth-library", () => ({
 }));
 
 const ANA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
+const IT_MAYUSCULAS: Persona = { email: "IT@Empresa.com", nombre: "IT" };
+const INVENTARIO: Persona = { email: "inventario@empresa.com", nombre: "Inventario" };
 
 let app: FastifyInstance | undefined;
 afterEach(async () => {
   await app?.close();
   app = undefined;
+  vi.unstubAllEnvs();
 });
 
 /** El servidor de la aplicación con la verificación de Google y solo este contexto. */
@@ -146,5 +149,100 @@ describe("lista de equipos con su estado", () => {
       { id: "pc-07", nombre: "Portátil 07", estado: "disponible" },
       { id: "pro-02", nombre: "Proyector 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
     ]);
+  });
+});
+
+function verVencidos(instancia: FastifyInstance) {
+  return instancia.inject({ method: "GET", url: "/api/prestamos/vencidos" });
+}
+
+/** Un almacén con préstamos en cada estado: solo el del «Proyector 02» está prestado y vencido. */
+async function conPrestamos(): Promise<Almacen> {
+  const almacen = await conPortatil();
+  await almacen.guardar("equipos_equipos", "mon-03", { id: "mon-03", nombre: "Monitor 03" });
+  await almacen.guardar("equipos_equipos", "pro-02", { id: "pro-02", nombre: "Proyector 02" });
+  await almacen.guardar("equipos_equipos", "tab-01", { id: "tab-01", nombre: "Tableta 01" });
+  const prestamos = [
+    { id: "p1", equipoId: "pro-02", persona: "luis.gomez@empresa.com", devolucion: "2020-11-20", estado: "prestado" },
+    { id: "p2", equipoId: "pc-07", persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "prestado" },
+    { id: "p3", equipoId: "mon-03", persona: "ana.perez@empresa.com", devolucion: "2020-11-20", estado: "reservado" },
+    { id: "p4", equipoId: "tab-01", persona: "ana.perez@empresa.com", devolucion: "2020-10-01", estado: "devuelto" },
+  ];
+  for (const prestamo of prestamos) {
+    await almacen.guardar("prestamos_prestamos", prestamo.id, { ...prestamo, creado: "2020-10-01T10:00:00.000Z" });
+    if (prestamo.estado !== "devuelto") await almacen.guardar("prestamos_ocupaciones", prestamo.equipoId, { prestamoId: prestamo.id });
+  }
+  return almacen;
+}
+
+describe("operaciones «Solo IT» (HU-ACC-02)", () => {
+  it("lee CORREOS_IT separada por comas, sin espacios y sin distinguir mayúsculas", () => {
+    const lista = correosDeIT(" it@empresa.com , Inventario@Empresa.com,,");
+    expect([...lista]).toEqual(["it@empresa.com", "inventario@empresa.com"]);
+    expect(esDeIT("IT@Empresa.com", lista)).toBe(true);
+    expect(esDeIT("ana.perez@empresa.com", lista)).toBe(false);
+    expect(esDeIT("it@empresa.com", correosDeIT(undefined))).toBe(false);
+  });
+
+  it("sinPermisoDeIT: 401 sin sesión, 403 fuera de la lista y nada para IT", () => {
+    expect(sinPermisoDeIT(null, "it@empresa.com")).toEqual({ status: 401, error: "Inicia sesión con Google." });
+    expect(sinPermisoDeIT(ANA, "it@empresa.com")).toEqual({ status: 403, error: "Solo IT puede hacer esto." });
+    expect(sinPermisoDeIT(IT_MAYUSCULAS, "it@empresa.com,inventario@empresa.com")).toBeNull();
+  });
+
+  it("ana.perez@empresa.com pide GET /api/prestamos/vencidos con CORREOS_IT «it@empresa.com» y recibe 403", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verVencidos(await servidor(await conPrestamos(), ANA));
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("IT@Empresa.com con CORREOS_IT «it@empresa.com,inventario@empresa.com» recibe 200 con los vencidos", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com,inventario@empresa.com");
+    const respuesta = await verVencidos(await servidor(await conPrestamos(), IT_MAYUSCULAS));
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id: "pro-02", nombre: "Proyector 02", persona: "luis.gomez@empresa.com", devolucion: "2020-11-20" }]);
+  });
+
+  it("cualquier cuenta de la lista es de IT", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com,inventario@empresa.com");
+    expect((await verVencidos(await servidor(almacenEnMemoria(), INVENTARIO))).statusCode).toBe(200);
+  });
+
+  it("sin CORREOS_IT responde 403 a todos", async () => {
+    vi.stubEnv("CORREOS_IT", "");
+    const respuesta = await verVencidos(await servidor(almacenEnMemoria(), IT_MAYUSCULAS));
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin sesión responde 401", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verVencidos(await servidor(almacenEnMemoria(), null));
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+
+  it("ver los equipos sigue siendo de todos", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    expect((await verEquipos(await servidor(await conPortatil(), ANA))).statusCode).toBe(200);
+  });
+});
+
+describe("préstamos vencidos", () => {
+  it("solo los prestados con devolución anterior a hoy, del más antiguo al más reciente", async () => {
+    const almacen = await conPrestamos();
+    await almacen.guardar("prestamos_prestamos", "p5", {
+      id: "p5", equipoId: "pc-07", persona: "ana.perez@empresa.com", devolucion: "2020-11-19", estado: "prestado", creado: "2020-10-01T10:00:00.000Z",
+    });
+    expect(await listarVencidos(almacen, "2020-11-20")).toEqual([
+      { id: "pc-07", nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2020-11-19" },
+    ]);
+    expect((await listarVencidos(almacen, "2020-11-21")).map((v) => v.devolucion)).toEqual(["2020-11-19", "2020-11-20"]);
+  });
+
+  it("hoy es el día en Madrid", () => {
+    expect(hoyEnMadrid(new Date("2020-11-19T23:30:00Z"))).toBe("2020-11-20");
+    expect(hoyEnMadrid(new Date("2020-07-19T21:30:00Z"))).toBe("2020-07-19");
   });
 });
