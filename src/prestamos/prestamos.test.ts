@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
-import { SITUACIONES } from "./prestamos.js";
+import { esCuentaDeIt, hoyEnMadrid, listarVencidos, SITUACIONES } from "./prestamos.js";
 
 const IT = "it@empresa.com";
 const ANA = "ana.perez@empresa.com";
@@ -75,6 +75,107 @@ describe("GET /api/equipos (HU-ACC-01)", () => {
     const respuesta = await app.inject({ url: "/api/equipos", headers: { "x-email": ANA } });
     expect(respuesta.statusCode).toBe(200);
     expect(respuesta.json()).toEqual([]);
+  });
+});
+
+describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
+  let app: FastifyInstance;
+  let almacen: Almacen;
+
+  beforeEach(async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com,inventario@empresa.com");
+    almacen = almacenEnMemoria();
+    app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      const email = request.headers["x-email"];
+      request.persona = typeof email === "string" ? { email, nombre: email } : null;
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    await app.register(rutas, { almacen });
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await app.close();
+  });
+
+  it("criterio 1: la cuenta IT@Empresa.com, en CORREOS_IT sin distinguir mayúsculas, recibe 200 con la lista de vencidos", async () => {
+    const alta = await app.inject({ method: "POST", url: "/api/equipos", headers: { "x-email": IT }, payload: { nombre: "Portátil 07" } });
+    const id = alta.json<{ id: string }>().id;
+    await almacen.guardar(SITUACIONES, id, { id, estado: "prestado", persona: ANA, devolucion: "2020-11-20" });
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: { "x-email": "IT@Empresa.com" } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id, nombre: "Portátil 07", persona: ANA, devolucion: "2020-11-20" }]);
+  });
+
+  it("criterio 2: ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 «Solo IT puede hacer esto.»", async () => {
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: { "x-email": ANA } });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("la lista de IT se lee de la configuración del despliegue: sin CORREOS_IT nadie es de IT", async () => {
+    vi.stubEnv("CORREOS_IT", "");
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: { "x-email": IT } });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin sesión responde 401 antes de mirar si es de IT", async () => {
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("esCuentaDeIt", () => {
+  it("compara los correos de CORREOS_IT sin distinguir mayúsculas ni espacios", () => {
+    expect(esCuentaDeIt("IT@Empresa.com", "it@empresa.com,inventario@empresa.com")).toBe(true);
+    expect(esCuentaDeIt("inventario@empresa.com", "it@empresa.com, Inventario@Empresa.com ")).toBe(true);
+    expect(esCuentaDeIt(ANA, "it@empresa.com,inventario@empresa.com")).toBe(false);
+    expect(esCuentaDeIt("", "it@empresa.com,")).toBe(false);
+    expect(esCuentaDeIt(IT, undefined)).toBe(false);
+  });
+});
+
+describe("hoyEnMadrid", () => {
+  it("da el día en Madrid, no el de UTC", () => {
+    expect(hoyEnMadrid(new Date("2020-11-20T23:30:00Z"))).toBe("2020-11-21");
+    expect(hoyEnMadrid(new Date("2020-11-20T12:00:00Z"))).toBe("2020-11-20");
+  });
+});
+
+describe("listarVencidos", () => {
+  it("da los prestados con devolución anterior a hoy, del más antiguo al más reciente", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    const app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      request.persona = { email: IT, nombre: "IT" };
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    const alta = async (nombre: string) =>
+      (await app.inject({ method: "POST", url: "/api/equipos", payload: { nombre } })).json<{ id: string }>().id;
+    const monitor = await alta("Monitor 03");
+    const portatil = await alta("Portátil 07");
+    const proyector = await alta("Proyector 02");
+    const reservado = await alta("Portátil 05");
+    await app.close();
+    vi.unstubAllEnvs();
+
+    await almacen.guardar(SITUACIONES, monitor, { id: monitor, estado: "prestado", persona: IT, devolucion: "2020-12-01" });
+    await almacen.guardar(SITUACIONES, portatil, { id: portatil, estado: "prestado", persona: ANA, devolucion: "2020-11-20" });
+    await almacen.guardar(SITUACIONES, proyector, { id: proyector, estado: "prestado", persona: ANA, devolucion: "2020-12-11" });
+    await almacen.guardar(SITUACIONES, reservado, { id: reservado, estado: "reservado", persona: ANA, devolucion: "2020-11-01" });
+
+    expect(await listarVencidos(almacen, "2020-12-11")).toEqual([
+      { id: portatil, nombre: "Portátil 07", persona: ANA, devolucion: "2020-11-20" },
+      { id: monitor, nombre: "Monitor 03", persona: IT, devolucion: "2020-12-01" },
+    ]);
   });
 });
 
