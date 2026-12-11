@@ -41,6 +41,7 @@ export const FALTA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_DISPONIBLE = "El equipo no está disponible";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un error de la API: el código HTTP y el mensaje exacto del anexo, que se envía como {"error": "<mensaje>"}. */
 export class ErrorDePrestamos extends Error {
@@ -126,6 +127,25 @@ export async function solicitarEquipo(almacen: Almacen, id: string, persona: str
     const entrada: EntradaHistorial = { id: idHistorial, idEquipo: id, persona, devolucion, estado: "reservado", creada: new Date().toISOString() };
     tx.guardar(SITUACIONES, id, nueva);
     tx.guardar(HISTORIAL, idHistorial, entrada);
+    return conSituacion(id, equipo.nombre, nueva);
+  });
+}
+
+/**
+ * La entrega de un equipo reservado: pasa a prestado con la misma persona y devolución de la solicitud, y su entrada
+ * del historial pasa a prestado en la misma transacción (ADR 0001), así dos entregas a la vez no lo entregan dos veces.
+ */
+export async function entregarEquipo(almacen: Almacen, id: string): Promise<Equipo> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+
+  return almacen.transaccion(async (tx) => {
+    const situacion = await tx.obtener<Situacion>(SITUACIONES, id);
+    if (!situacion || situacion.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    const entrada = situacion.idHistorial ? await tx.obtener<EntradaHistorial>(HISTORIAL, situacion.idHistorial) : undefined;
+    const nueva: Situacion = { ...situacion, estado: "prestado" };
+    tx.guardar(SITUACIONES, id, nueva);
+    if (entrada) tx.guardar(HISTORIAL, entrada.id, { ...entrada, estado: "prestado" });
     return conSituacion(id, equipo.nombre, nueva);
   });
 }

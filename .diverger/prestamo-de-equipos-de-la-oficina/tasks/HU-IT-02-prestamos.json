@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-IT-02-prestamos",
   "title": "Préstamos: entregar un equipo reservado (HU-IT-02)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-IT-02",
   "context": "prestamos",
   "modules": ["src/prestamos", "web/prestamos"],

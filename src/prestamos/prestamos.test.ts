@@ -336,6 +336,104 @@ describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
   });
 });
 
+describe("Entregar un equipo reservado (HU-IT-02)", () => {
+  let app: FastifyInstance;
+  let almacen: Almacen;
+
+  beforeEach(async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    almacen = almacenEnMemoria();
+    app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      const email = request.headers["x-email"];
+      request.persona = typeof email === "string" ? { email, nombre: email } : null;
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    await app.register(rutas, { almacen });
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await app.close();
+  });
+
+  const altaDeEquipo = async (nombre: string): Promise<string> => {
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", headers: { "x-email": IT }, payload: { nombre } });
+    expect(respuesta.statusCode).toBe(201);
+    return respuesta.json<{ id: string }>().id;
+  };
+
+  const entregar = (id: string, email: string | null = IT) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: email ? { "x-email": email } : {} });
+
+  it("criterio 1: el «Portátil 07» reservado por ana.perez@empresa.com hasta el 2099-11-20 queda prestado a ella con la misma devolución", async () => {
+    const id = await altaDeEquipo("Portátil 07");
+    const solicitud = await app.inject({
+      method: "POST",
+      url: `/api/equipos/${id}/solicitud`,
+      headers: { "x-email": ANA },
+      payload: { devolucion: "2099-11-20" },
+    });
+    expect(solicitud.statusCode).toBe(201);
+
+    const respuesta = await entregar(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" });
+
+    const lista = await app.inject({ url: "/api/equipos", headers: { "x-email": ANA } });
+    expect(lista.json()).toEqual([{ id, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" }]);
+    expect(await almacen.listar<EntradaHistorial>(HISTORIAL)).toEqual([
+      { id: expect.any(String) as string, idEquipo: id, persona: ANA, devolucion: "2099-11-20", estado: "prestado", creada: expect.any(String) as string },
+    ]);
+  });
+
+  it("criterio 2: el «Portátil 07» disponible responde 409 «El equipo no está reservado» y sigue disponible", async () => {
+    const id = await altaDeEquipo("Portátil 07");
+    const respuesta = await entregar(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect(await almacen.obtener(SITUACIONES, id)).toBeUndefined();
+  });
+
+  it("un equipo ya prestado responde 409 «El equipo no está reservado»", async () => {
+    const id = await altaDeEquipo("Portátil 07");
+    await almacen.guardar(SITUACIONES, id, { id, estado: "prestado", persona: ANA, devolucion: "2099-11-20" });
+    const respuesta = await entregar(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("de dos entregas a la vez del mismo equipo reservado, una recibe 200 y la otra 409", async () => {
+    const id = await altaDeEquipo("Portátil 07");
+    await almacen.guardar(SITUACIONES, id, { id, estado: "reservado", persona: ANA, devolucion: "2099-11-20" });
+    const respuestas = await Promise.all([entregar(id), entregar(id)]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([200, 409]);
+  });
+
+  it("un equipo que no existe responde 404 «No existe el equipo»", async () => {
+    const respuesta = await entregar("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un empleado que no está en CORREOS_IT recibe 403 «Solo IT puede hacer esto.» y el equipo sigue reservado", async () => {
+    const id = await altaDeEquipo("Portátil 07");
+    await almacen.guardar(SITUACIONES, id, { id, estado: "reservado", persona: ANA, devolucion: "2099-11-20" });
+    const respuesta = await entregar(id, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener(SITUACIONES, id)).toMatchObject({ estado: "reservado" });
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    const respuesta = await entregar("no-existe", null);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 describe("esCuentaDeIt", () => {
   it("compara los correos de CORREOS_IT sin distinguir mayúsculas ni espacios", () => {
     expect(esCuentaDeIt("IT@Empresa.com", "it@empresa.com,inventario@empresa.com")).toBe(true);
