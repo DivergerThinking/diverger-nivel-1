@@ -28,7 +28,9 @@ describe("pantalla Mostrador de IT", () => {
     const fetch = vi.fn((ruta: string) => Promise.resolve(respuesta(ruta === "/api/prestamos/vencidos" ? VENCIDOS : EQUIPOS)));
     vi.stubGlobal("fetch", fetch);
     render(<Mostrador sesion={SESION_IT} />);
-    const tabla = await screen.findByRole("grid", { name: "Equipos del mostrador" });
+    // La tabla del kit puede aparecer antes que sus filas: se espera a la primera.
+    await screen.findByRole("rowheader", { name: "Portátil 07" });
+    const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
     expect(tabla.textContent).toContain("Portátil 07");
     expect(tabla.textContent).toContain("disponible");
     expect(tabla.textContent).toContain("prestado (vencido)");

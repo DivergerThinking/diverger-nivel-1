@@ -22,16 +22,21 @@ describe("pantalla Equipos", () => {
         respuesta([
           { id: "pc-07", nombre: "Portátil 07", estado: "disponible" },
           { id: "pro-02", nombre: "Proyector 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+          { id: "mon-03", nombre: "Monitor 03", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
         ]),
       ),
     );
     vi.stubGlobal("fetch", fetch);
     render(<Equipos sesion={SESION_ANA} />);
-    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    // La tabla del kit puede aparecer antes que sus filas: se espera a la primera.
+    await screen.findByRole("rowheader", { name: "Portátil 07" });
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
     expect(tabla.textContent).toContain("Portátil 07");
     expect(tabla.textContent).toContain("disponible");
     expect(tabla.textContent).toContain("Proyector 02");
     expect(tabla.textContent).toContain("prestado");
+    expect(tabla.textContent).toContain("Monitor 03");
+    expect(tabla.textContent).toContain("reservado");
     expect(tabla.textContent).toContain("luis.gomez@empresa.com");
     expect(tabla.textContent).toContain("2099-11-20");
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-ana" } });
