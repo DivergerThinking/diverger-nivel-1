@@ -2,9 +2,27 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { esCuentaDeIt, hoyEnMadrid, listarEquiposConEstado, listarVencidos, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import {
+  ErrorDePrestamos,
+  esCuentaDeIt,
+  hoyEnMadrid,
+  listarEquiposConEstado,
+  listarVencidos,
+  SIN_SESION,
+  solicitarEquipo,
+  SOLO_IT,
+} from "./prestamos.js";
+import type { components } from "./api.gen.js";
 
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
+
+type Solicitud = components["schemas"]["Solicitud"];
+
+/** Un error de la API se responde con su código y el cuerpo {"error": "<mensaje>"} del anexo; el resto sigue su camino. */
+function responderError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+  throw error;
+}
 
 /** Las operaciones «Solo IT»: 403 a una cuenta que no está en CORREOS_IT, leída de la configuración en cada petición. */
 async function soloIt(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> {
@@ -24,6 +42,18 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   app.get("/api/equipos", async (request) => {
     request.log.info({ operacion: "prestamos.listarEquipos", persona: request.persona?.email }, "Lista de equipos");
     return listarEquiposConEstado(almacen);
+  });
+
+  app.post<{ Params: { id: string }; Body: Solicitud | undefined }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const persona = request.persona?.email ?? "";
+    request.log.info({ operacion: "prestamos.crearSolicitud", persona, equipo: request.params.id }, "Solicitud de un equipo");
+    const cuerpo: unknown = request.body;
+    const devolucion: unknown = cuerpo && typeof cuerpo === "object" ? (cuerpo as Solicitud).devolucion : undefined;
+    try {
+      return await reply.code(201).send(await solicitarEquipo(almacen, request.params.id, persona, devolucion, hoyEnMadrid(new Date())));
+    } catch (error) {
+      return responderError(reply, error);
+    }
   });
 
   app.get("/api/prestamos/vencidos", { preHandler: soloIt }, async (request) => {
