@@ -206,6 +206,58 @@ describe("GET /api/equipos (HU-ACC-01)", () => {
   });
 });
 
+describe("Ver los equipos y su estado (HU-SOL-01)", () => {
+  const LUIS = "luis.gomez@empresa.com";
+  let app: FastifyInstance;
+  let almacen: Almacen;
+
+  beforeEach(async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    almacen = almacenEnMemoria();
+    app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      const email = request.headers["x-email"];
+      request.persona = typeof email === "string" ? { email, nombre: email } : null;
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    await app.register(rutas, { almacen });
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await app.close();
+  });
+
+  const altaDeEquipo = async (nombre: string): Promise<string> => {
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", headers: { "x-email": IT }, payload: { nombre } });
+    expect(respuesta.statusCode).toBe(201);
+    return respuesta.json<{ id: string }>().id;
+  };
+
+  it("criterio 1: un empleado ve «Portátil 07» disponible y «Proyector 02» prestado a luis.gomez@empresa.com con devolución 2099-11-20", async () => {
+    const portatil = await altaDeEquipo("Portátil 07");
+    const proyector = await altaDeEquipo("Proyector 02");
+    await almacen.guardar(SITUACIONES, proyector, { id: proyector, estado: "prestado", persona: LUIS, devolucion: "2099-11-20" });
+
+    const respuesta = await app.inject({ url: "/api/equipos", headers: { "x-email": ANA } });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: portatil, nombre: "Portátil 07", estado: "disponible" },
+      { id: proyector, nombre: "Proyector 02", estado: "prestado", persona: LUIS, devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("criterio 2: una petición sin token recibe 401 «Inicia sesión con Google.» y no ve ningún equipo", async () => {
+    await altaDeEquipo("Portátil 07");
+    const respuesta = await app.inject({ url: "/api/equipos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(respuesta.body).not.toContain("Portátil 07");
+  });
+});
+
 describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
   let app: FastifyInstance;
   let almacen: Almacen;

@@ -17,7 +17,10 @@ const COLUMNAS = [
   { id: "devolucion", titulo: "Devolución" },
 ];
 
-/** Equipos (HU-ACC-01): con la sesión de Google, la persona ve los equipos con GET /api/equipos. */
+/**
+ * Equipos (HU-ACC-01, HU-SOL-01): con la sesión de Google, la persona ve los equipos con GET /api/equipos, con su
+ * estado y, si están reservados o prestados, quién los tiene y su devolución.
+ */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
