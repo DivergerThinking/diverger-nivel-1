@@ -42,6 +42,7 @@ export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
 
 /** Un error de la API: el código HTTP y el mensaje exacto del anexo, que se envía como {"error": "<mensaje>"}. */
 export class ErrorDePrestamos extends Error {
@@ -125,6 +126,32 @@ export async function solicitarEquipo(almacen: Almacen, id: string, persona: str
     const idHistorial = randomUUID();
     const nueva: Situacion = { id, estado: "reservado", persona, devolucion, idHistorial };
     const entrada: EntradaHistorial = { id: idHistorial, idEquipo: id, persona, devolucion, estado: "reservado", creada: new Date().toISOString() };
+    tx.guardar(SITUACIONES, id, nueva);
+    tx.guardar(HISTORIAL, idHistorial, entrada);
+    return conSituacion(id, equipo.nombre, nueva);
+  });
+}
+
+/**
+ * El préstamo en el mostrador: IT presta un equipo disponible a la persona con su devolución, que puede ser anterior a
+ * hoy (un préstamo que se apunta con retraso ya sale entre los vencidos). Queda prestado y se abre su entrada del
+ * historial en la misma transacción (ADR 0001), así un préstamo y una solicitud a la vez nunca salen bien los dos.
+ */
+export async function prestarEquipo(almacen: Almacen, id: string, persona: unknown, devolucion: unknown): Promise<Equipo> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const quien = typeof persona === "string" ? persona.trim() : "";
+  if (!quien || devolucion === undefined || devolucion === null || devolucion === "") {
+    throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_DEVOLUCION);
+  }
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+
+  return almacen.transaccion(async (tx) => {
+    const situacion = await tx.obtener<Situacion>(SITUACIONES, id);
+    if (situacion && situacion.estado !== "disponible") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    const idHistorial = randomUUID();
+    const nueva: Situacion = { id, estado: "prestado", persona: quien, devolucion, idHistorial };
+    const entrada: EntradaHistorial = { id: idHistorial, idEquipo: id, persona: quien, devolucion, estado: "prestado", creada: new Date().toISOString() };
     tx.guardar(SITUACIONES, id, nueva);
     tx.guardar(HISTORIAL, idHistorial, entrada);
     return conSituacion(id, equipo.nombre, nueva);

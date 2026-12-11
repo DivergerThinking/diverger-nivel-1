@@ -118,4 +118,75 @@ describe("pantalla Gestión de préstamos", () => {
       expect(screen.queryByRole("status")).toBeNull();
     });
   });
+
+  describe("HU-IT-03: prestar un equipo en el mostrador", () => {
+    const MONITOR = { id: "e2", nombre: "Monitor 03", estado: "disponible" };
+    const PORTATIL = { id: "e1", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" };
+    const ANA = "ana.perez@empresa.com";
+
+    /** La API: GET /api/equipos da la lista y POST /api/equipos/{id}/prestamo da la respuesta indicada. */
+    function apiConPrestamo(prestamo: () => Response, lista: unknown[] = [PORTATIL, MONITOR]) {
+      return vi.fn((_ruta: string, opciones: RequestInit) => Promise.resolve(opciones.method === "POST" ? prestamo() : respuesta(lista)));
+    }
+
+    async function prestar(persona: string, devolucion: string) {
+      const formulario = await screen.findByRole("form", { name: "Prestar un equipo en el mostrador" });
+      fireEvent.change(within(formulario).getByLabelText(/Persona/), { target: { value: persona } });
+      fireEvent.change(within(formulario).getByLabelText(/Fecha de devolución/), { target: { value: devolucion } });
+      fireEvent.submit(formulario);
+    }
+
+    it.each([["criterio 1", "2099-11-20"], ["criterio 2, devolución pasada", "2020-12-01"]])(
+      "%s: presta «Monitor 03» a ana.perez@empresa.com con devolución %s, con el token de la sesión, y lo enseña prestado",
+      async (_criterio, devolucion) => {
+        const fetch = apiConPrestamo(() => respuesta({ ...MONITOR, estado: "prestado", persona: ANA, devolucion }, 201));
+        vi.stubGlobal("fetch", fetch);
+        render(<Gestion sesion={SESION_IT} />);
+        await prestar(ANA, devolucion);
+        const hecho = await screen.findByRole("status");
+        expect(hecho.textContent).toBe(`Equipo «Monitor 03» prestado a ${ANA} con devolución ${devolucion}.`);
+        expect(fetch).toHaveBeenCalledWith("/api/equipos/e2/prestamo", {
+          method: "POST",
+          headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+          body: JSON.stringify({ persona: ANA, devolucion }),
+        });
+        const fila = within(screen.getByRole("grid", { name: "Gestión de préstamos" }))
+          .getAllByRole("row")
+          .find((f) => f.textContent.includes("Monitor 03"));
+        expect(fila?.textContent).toContain("prestado");
+        expect(fila?.textContent).toContain(ANA);
+        expect(fila?.textContent).toContain(devolucion);
+      },
+    );
+
+    it("solo se puede elegir un equipo disponible", async () => {
+      vi.stubGlobal("fetch", apiConPrestamo(() => respuesta({})));
+      render(<Gestion sesion={SESION_IT} />);
+      const formulario = await screen.findByRole("form", { name: "Prestar un equipo en el mostrador" });
+      const selector = within(formulario).getByRole("button", { name: /Equipo disponible/ });
+      expect(selector.textContent).toContain("Monitor 03");
+      expect(selector.textContent).not.toContain("Portátil 07");
+    });
+
+    it("sin equipos disponibles no deja prestar ninguno", async () => {
+      vi.stubGlobal("fetch", apiConPrestamo(() => respuesta({}), [PORTATIL]));
+      render(<Gestion sesion={SESION_IT} />);
+      expect(await screen.findByText("No hay equipos disponibles para prestar.")).toBeTruthy();
+      expect(screen.queryByRole("form", { name: "Prestar un equipo en el mostrador" })).toBeNull();
+    });
+
+    it.each([
+      ["criterio 3", 400, "La fecha de devolución no es válida"],
+      ["criterio 4 y 5", 409, "El equipo no está disponible"],
+      ["criterio 6", 400, "Faltan la persona o la fecha de devolución"],
+      ["equipo que no existe", 404, "No existe el equipo"],
+      ["cuenta que no es de IT", 403, "Solo IT puede hacer esto."],
+    ])("%s: enseña el mensaje de la API tal cual (%i «%s»)", async (_criterio, status, mensaje) => {
+      vi.stubGlobal("fetch", apiConPrestamo(() => respuesta({ error: mensaje }, status)));
+      render(<Gestion sesion={SESION_IT} />);
+      await prestar(ANA, "2099-11-20");
+      expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
 });
