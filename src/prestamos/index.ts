@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import {
+  entregarEquipo,
   ErrorDePrestamos,
   esCuentaDeIt,
   hoyEnMadrid,
@@ -51,6 +52,15 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     const devolucion: unknown = cuerpo && typeof cuerpo === "object" ? (cuerpo as Solicitud).devolucion : undefined;
     try {
       return await reply.code(201).send(await solicitarEquipo(almacen, request.params.id, persona, devolucion, hoyEnMadrid(new Date())));
+    } catch (error) {
+      return responderError(reply, error);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", { preHandler: soloIt }, async (request, reply) => {
+    request.log.info({ operacion: "prestamos.entregarEquipo", persona: request.persona?.email, equipo: request.params.id }, "Entrega de un equipo");
+    try {
+      return await reply.code(200).send(await entregarEquipo(almacen, request.params.id));
     } catch (error) {
       return responderError(reply, error);
     }

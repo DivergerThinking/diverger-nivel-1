@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Gestion } from "./Gestion.js";
 import { pantallas } from "./index.js";
@@ -56,5 +56,66 @@ describe("pantalla Gestión de préstamos", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta({ error: "Solo IT puede hacer esto." }, 403)));
     render(<Gestion sesion={SESION_ANA} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Solo IT puede hacer esto.");
+  });
+
+  describe("HU-IT-02: entregar un equipo reservado", () => {
+    const PORTATIL = { id: "e1", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+    const MONITOR = { id: "e2", nombre: "Monitor 03", estado: "disponible" };
+
+    /** La API: GET /api/equipos da la lista y POST /api/equipos/{id}/entrega da la respuesta indicada. */
+    function apiConEntrega(entrega: () => Response, lista: unknown[] = [PORTATIL, MONITOR]) {
+      return vi.fn((_ruta: string, opciones: RequestInit) => Promise.resolve(opciones.method === "POST" ? entrega() : respuesta(lista)));
+    }
+
+    async function entregar() {
+      const formulario = await screen.findByRole("form", { name: "Entregar un equipo reservado" });
+      fireEvent.submit(formulario);
+    }
+
+    it("criterio 1: entrega «Portátil 07» con el token de la sesión y lo enseña prestado a ana.perez@empresa.com con devolución 2099-11-20", async () => {
+      const fetch = apiConEntrega(() => respuesta({ ...PORTATIL, estado: "prestado" }));
+      vi.stubGlobal("fetch", fetch);
+      render(<Gestion sesion={SESION_IT} />);
+      await entregar();
+      const hecho = await screen.findByRole("status");
+      expect(hecho.textContent).toContain("Portátil 07");
+      expect(hecho.textContent).toContain("ana.perez@empresa.com");
+      expect(hecho.textContent).toContain("2099-11-20");
+      expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/entrega", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+      const fila = within(screen.getByRole("grid", { name: "Gestión de préstamos" }))
+        .getAllByRole("row")
+        .find((f) => f.textContent.includes("Portátil 07"));
+      expect(fila?.textContent).toContain("prestado");
+      expect(fila?.textContent).toContain("ana.perez@empresa.com");
+      expect(fila?.textContent).toContain("2099-11-20");
+    });
+
+    it("solo se puede elegir un equipo reservado", async () => {
+      vi.stubGlobal("fetch", apiConEntrega(() => respuesta({})));
+      render(<Gestion sesion={SESION_IT} />);
+      const formulario = await screen.findByRole("form", { name: "Entregar un equipo reservado" });
+      const selector = within(formulario).getByRole("button", { name: /Equipo reservado/ });
+      expect(selector.textContent).toContain("Portátil 07");
+      expect(selector.textContent).not.toContain("Monitor 03");
+    });
+
+    it("sin equipos reservados no deja entregar ninguno", async () => {
+      vi.stubGlobal("fetch", apiConEntrega(() => respuesta({}), [MONITOR]));
+      render(<Gestion sesion={SESION_IT} />);
+      expect(await screen.findByText("No hay equipos reservados para entregar.")).toBeTruthy();
+      expect(screen.queryByRole("form", { name: "Entregar un equipo reservado" })).toBeNull();
+    });
+
+    it.each([
+      ["criterio 2", 409, "El equipo no está reservado"],
+      ["equipo que no existe", 404, "No existe el equipo"],
+      ["cuenta que no es de IT", 403, "Solo IT puede hacer esto."],
+    ])("%s: enseña el mensaje de la API tal cual (%i «%s»)", async (_criterio, status, mensaje) => {
+      vi.stubGlobal("fetch", apiConEntrega(() => respuesta({ error: mensaje }, status)));
+      render(<Gestion sesion={SESION_IT} />);
+      await entregar();
+      expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
   });
 });
