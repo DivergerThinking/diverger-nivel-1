@@ -7,7 +7,9 @@ import type { components } from "./api.gen.js";
 export type Equipo = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
 type Estado = Equipo["estado"];
-type EstadoHistorial = components["schemas"]["EntradaHistorial"]["estado"];
+/** Una entrada del historial como la da la API. */
+export type EntradaHistorialApi = components["schemas"]["EntradaHistorial"];
+type EstadoHistorial = EntradaHistorialApi["estado"];
 
 /** La situación de un equipo: un documento por equipo, con el id del equipo. Sin documento, está disponible. */
 export interface Situacion {
@@ -108,6 +110,18 @@ export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Ven
     }
   }
   return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion));
+}
+
+/**
+ * El historial de un equipo: sus préstamos del más reciente al más antiguo, con persona, devolución y estado
+ * (reservado, prestado o devuelto). Un equipo que no está en el inventario da 404 «No existe el equipo».
+ */
+export async function listarHistorial(almacen: Almacen, id: string): Promise<EntradaHistorialApi[]> {
+  const equipo = await obtenerEquipo(almacen, id);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const entradas = (await almacen.listar<EntradaHistorial>(HISTORIAL)).filter((entrada) => entrada.idEquipo === id);
+  entradas.sort((a, b) => b.creada.localeCompare(a.creada));
+  return entradas.map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
 
 /**
