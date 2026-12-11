@@ -189,4 +189,63 @@ describe("pantalla Gestión de préstamos", () => {
       expect(screen.queryByRole("status")).toBeNull();
     });
   });
+
+  describe("HU-IT-04: apuntar la devolución de un equipo", () => {
+    const MONITOR = { id: "e2", nombre: "Monitor 03", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+    const PORTATIL = { id: "e1", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" };
+
+    /** La API: GET /api/equipos da la lista y POST /api/equipos/{id}/devolucion da la respuesta indicada. */
+    function apiConDevolucion(devolucion: () => Response, lista: unknown[] = [PORTATIL, MONITOR]) {
+      return vi.fn((_ruta: string, opciones: RequestInit) => Promise.resolve(opciones.method === "POST" ? devolucion() : respuesta(lista)));
+    }
+
+    async function devolver() {
+      const formulario = await screen.findByRole("form", { name: "Apuntar la devolución de un equipo" });
+      fireEvent.submit(formulario);
+    }
+
+    it("criterio 1: apunta la devolución de «Monitor 03» con el token de la sesión y lo enseña disponible sin persona ni fecha de devolución", async () => {
+      const fetch = apiConDevolucion(() => respuesta({ id: "e2", nombre: "Monitor 03", estado: "disponible" }));
+      vi.stubGlobal("fetch", fetch);
+      render(<Gestion sesion={SESION_IT} />);
+      await devolver();
+      const hecho = await screen.findByRole("status");
+      expect(hecho.textContent).toBe("Equipo «Monitor 03» devuelto: vuelve a estar disponible.");
+      expect(fetch).toHaveBeenCalledWith("/api/equipos/e2/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+      const fila = within(screen.getByRole("grid", { name: "Gestión de préstamos" }))
+        .getAllByRole("row")
+        .find((f) => f.textContent.includes("Monitor 03"));
+      expect(fila?.textContent).toContain("disponible");
+      expect(fila?.textContent).not.toContain("ana.perez@empresa.com");
+      expect(fila?.textContent).not.toContain("2099-11-20");
+    });
+
+    it("solo se puede elegir un equipo prestado", async () => {
+      vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({})));
+      render(<Gestion sesion={SESION_IT} />);
+      const formulario = await screen.findByRole("form", { name: "Apuntar la devolución de un equipo" });
+      const selector = within(formulario).getByRole("button", { name: /Equipo prestado/ });
+      expect(selector.textContent).toContain("Monitor 03");
+      expect(selector.textContent).not.toContain("Portátil 07");
+    });
+
+    it("sin equipos prestados no deja apuntar ninguna devolución", async () => {
+      vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({}), [PORTATIL]));
+      render(<Gestion sesion={SESION_IT} />);
+      expect(await screen.findByText("No hay equipos prestados para devolver.")).toBeTruthy();
+      expect(screen.queryByRole("form", { name: "Apuntar la devolución de un equipo" })).toBeNull();
+    });
+
+    it.each([
+      ["criterio 2", 409, "El equipo no está prestado"],
+      ["equipo que no existe", 404, "No existe el equipo"],
+      ["cuenta que no es de IT", 403, "Solo IT puede hacer esto."],
+    ])("%s: enseña el mensaje de la API tal cual (%i «%s»)", async (_criterio, status, mensaje) => {
+      vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({ error: mensaje }, status)));
+      render(<Gestion sesion={SESION_IT} />);
+      await devolver();
+      expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
 });

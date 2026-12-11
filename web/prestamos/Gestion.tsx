@@ -20,7 +20,8 @@ const COLUMNAS = [
 /**
  * Gestión de préstamos (HU-ACC-02, HU-IT-02, HU-IT-03): solo para IT, que ve los equipos con GET /api/equipos, entrega
  * uno reservado con POST /api/equipos/{id}/entrega y presta uno disponible en el mostrador, indicando la persona y la
- * fecha de devolución, con POST /api/equipos/{id}/prestamo. Quién la ve lo decide GET /api/prestamos/vencidos en
+ * fecha de devolución, con POST /api/equipos/{id}/prestamo, y apunta la devolución de uno prestado con
+ * POST /api/equipos/{id}/devolucion (HU-IT-04). Quién la ve lo decide GET /api/prestamos/vencidos en
  * index.tsx; la API sigue respondiendo 403 a quien no es de IT.
  */
 export function Gestion({ sesion }: { sesion: Sesion }) {
@@ -28,6 +29,7 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<string | null>(null);
   const [elegidoPrestamo, setElegidoPrestamo] = useState<string | null>(null);
+  const [elegidoDevolucion, setElegidoDevolucion] = useState<string | null>(null);
   const [persona, setPersona] = useState("");
   const [devolucion, setDevolucion] = useState("");
   const [hecho, setHecho] = useState<string | null>(null);
@@ -53,6 +55,9 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible");
   // El equipo que se presta: el elegido si sigue disponible; si no, el primero disponible.
   const equipoPrestado = disponibles.find((e) => e.id === elegidoPrestamo) ?? disponibles[0];
+  const prestados = (equipos ?? []).filter((e) => e.estado === "prestado");
+  // El equipo que se devuelve: el elegido si sigue prestado; si no, el primero prestado.
+  const equipoDevuelto = prestados.find((e) => e.id === elegidoDevolucion) ?? prestados[0];
 
   /** Llama a la operación y, si sale bien, enseña el equipo con su nuevo estado y el aviso que corresponde. */
   const enviar = (llamada: Promise<Equipo>, aviso: (equipo: Equipo) => string, alAcabar?: () => void) => {
@@ -93,7 +98,15 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
     );
   };
 
-  const filas = (equipos ?? []).map((e) => ({
+  const devolver = () => {
+    if (!equipoDevuelto) return;
+    enviar(
+      api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(equipoDevuelto.id)}/devolucion`, { metodo: "POST" }),
+      (e) => `Equipo «${e.nombre}» devuelto: vuelve a estar disponible.`,
+    );
+  };
+
+  const filas =(equipos ?? []).map((e) => ({
     id: e.id,
     nombre: e.nombre,
     estado: <EtiquetaEstado texto={e.estado} tono={e.estado === "disponible" ? "exito" : "neutro"} />,
@@ -142,6 +155,20 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
           </Formulario>
         ) : (
           <ListaVacia mensaje="No hay equipos disponibles para prestar." />
+        ))}
+      {equipos &&
+        (equipoDevuelto ? (
+          <Formulario etiqueta="Apuntar la devolución de un equipo" alEnviar={devolver}>
+            <Selector
+              etiqueta="Equipo prestado"
+              opciones={prestados.map((e) => ({ id: e.id, texto: `${e.nombre} · ${e.persona ?? ""}` }))}
+              valor={equipoDevuelto.id}
+              alCambiar={setElegidoDevolucion}
+            />
+            <Boton variante="primario" enviar desactivado={enviando}>Apuntar la devolución</Boton>
+          </Formulario>
+        ) : (
+          <ListaVacia mensaje="No hay equipos prestados para devolver." />
         ))}
     </section>
   );
