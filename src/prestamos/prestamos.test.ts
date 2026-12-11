@@ -263,6 +263,49 @@ describe("préstamos vencidos", () => {
   });
 });
 
+/** Un almacén con el «Monitor 03», el «Portátil 07» y el «Proyector 02» prestados hasta las fechas indicadas. */
+async function conPrestadosHasta(devoluciones: { monitor: string; portatil: string; proyector: string }): Promise<Almacen> {
+  const almacen = almacenEnMemoria();
+  const prestados = [
+    { equipoId: "mon-03", nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: devoluciones.monitor },
+    { equipoId: "pc-07", nombre: "Portátil 07", persona: "luis.gomez@empresa.com", devolucion: devoluciones.portatil },
+    { equipoId: "pro-02", nombre: "Proyector 02", persona: "ana.perez@empresa.com", devolucion: devoluciones.proyector },
+  ];
+  for (const { equipoId, nombre, persona, devolucion } of prestados) {
+    await almacen.guardar("equipos_equipos", equipoId, { id: equipoId, nombre });
+    const id = `p-${equipoId}`;
+    await almacen.guardar("prestamos_prestamos", id, { id, equipoId, persona, devolucion, estado: "prestado", creado: "2020-10-01T10:00:00.000Z" });
+    await almacen.guardar("prestamos_ocupaciones", equipoId, { prestamoId: id });
+  }
+  return almacen;
+}
+
+describe("ver los préstamos vencidos (HU-SEG-01)", () => {
+  it("en Madrid es 2026-12-11: IT recibe 200 con el «Portátil 07» (2026-11-20) primero y el «Monitor 03» (2026-12-01) después", async () => {
+    relojEn("2026-12-11T10:00:00Z");
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPrestadosHasta({ monitor: "2026-12-01", portatil: "2026-11-20", proyector: "2099-11-20" });
+    const respuesta = await verVencidos(await servidor(almacen, IT_MAYUSCULAS));
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: "pc-07", nombre: "Portátil 07", persona: "luis.gomez@empresa.com", devolucion: "2026-11-20" },
+      { id: "mon-03", nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2026-12-01" },
+    ]);
+  });
+
+  it("en Madrid es 2026-12-11: el «Proyector 02» prestado hasta el 2026-12-11 no aparece en la lista", async () => {
+    // 23:30 en UTC del 10 es ya el 11 en Madrid.
+    relojEn("2026-12-10T23:30:00Z");
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPrestadosHasta({ monitor: "2026-12-01", portatil: "2026-11-20", proyector: "2026-12-11" });
+    const respuesta = await verVencidos(await servidor(almacen, IT_MAYUSCULAS));
+    expect(respuesta.statusCode).toBe(200);
+    const nombres = respuesta.json<{ nombre: string }[]>().map((vencido) => vencido.nombre);
+    expect(nombres).toEqual(["Portátil 07", "Monitor 03"]);
+    expect(nombres).not.toContain("Proyector 02");
+  });
+});
+
 function pedir(instancia: FastifyInstance, id: string, cuerpo?: object) {
   return instancia.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, ...(cuerpo ? { payload: cuerpo } : {}) });
 }
