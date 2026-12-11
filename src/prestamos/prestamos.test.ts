@@ -336,6 +336,116 @@ describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
   });
 });
 
+describe("Ver los préstamos vencidos (HU-SEG-01)", () => {
+  let app: FastifyInstance;
+  let almacen: Almacen;
+
+  beforeEach(async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    // Solo se fija la fecha: «hoy» es el 2020-12-11 en Madrid, lejos en el pasado para que el test no caduque.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2020-12-11T10:00:00Z"));
+    almacen = almacenEnMemoria();
+    app = Fastify();
+    app.decorateRequest("persona", null);
+    app.addHook("onRequest", (request, _reply, hecho) => {
+      const email = request.headers["x-email"];
+      request.persona = typeof email === "string" ? { email, nombre: email } : null;
+      hecho();
+    });
+    await app.register(rutasDeEquipos, { almacen });
+    await app.register(rutas, { almacen });
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    await app.close();
+  });
+
+  const altaDeEquipo = async (nombre: string): Promise<string> => {
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos", headers: { "x-email": IT }, payload: { nombre } });
+    expect(respuesta.statusCode).toBe(201);
+    return respuesta.json<{ id: string }>().id;
+  };
+
+  const prestar = async (id: string, persona: string, devolucion: string) => {
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: { "x-email": IT }, payload: { persona, devolucion } });
+    expect(respuesta.statusCode).toBe(201);
+  };
+
+  const vencidos = () => app.inject({ url: "/api/prestamos/vencidos", headers: { "x-email": IT } });
+
+  it("criterio 1: ve primero el «Portátil 07» y después el «Monitor 03», cada uno con su persona y su devolución", async () => {
+    const monitor = await altaDeEquipo("Monitor 03");
+    const portatil = await altaDeEquipo("Portátil 07");
+    await prestar(monitor, IT, "2020-12-01");
+    await prestar(portatil, ANA, "2020-11-20");
+
+    const respuesta = await vencidos();
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: portatil, nombre: "Portátil 07", persona: ANA, devolucion: "2020-11-20" },
+      { id: monitor, nombre: "Monitor 03", persona: IT, devolucion: "2020-12-01" },
+    ]);
+  });
+
+  it("criterio 2: el «Proyector 04» prestado en el mostrador con devolución 2020-12-05 aparece en la lista", async () => {
+    const proyector = await altaDeEquipo("Proyector 04");
+    await prestar(proyector, ANA, "2020-12-05");
+
+    expect((await vencidos()).json()).toEqual([{ id: proyector, nombre: "Proyector 04", persona: ANA, devolucion: "2020-12-05" }]);
+  });
+
+  it("criterio 2: un equipo pedido, entregado y vencido también aparece", async () => {
+    vi.setSystemTime(new Date("2020-10-01T10:00:00Z"));
+    const portatil = await altaDeEquipo("Portátil 07");
+    const solicitud = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, headers: { "x-email": ANA }, payload: { devolucion: "2020-11-20" } });
+    expect(solicitud.statusCode).toBe(201);
+    const entrega = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/entrega`, headers: { "x-email": IT } });
+    expect(entrega.statusCode).toBe(200);
+    vi.setSystemTime(new Date("2020-12-11T10:00:00Z"));
+
+    expect((await vencidos()).json()).toEqual([{ id: portatil, nombre: "Portátil 07", persona: ANA, devolucion: "2020-11-20" }]);
+  });
+
+  it("criterio 3: el «Proyector 02» prestado hasta hoy no aparece", async () => {
+    const proyector = await altaDeEquipo("Proyector 02");
+    await prestar(proyector, ANA, "2020-12-11");
+
+    expect((await vencidos()).json()).toEqual([]);
+  });
+
+  it("criterio 3: «hoy» es el día en Madrid: a las 23:30 UTC del 2020-12-10 ya es 2020-12-11 y la devolución del 2020-12-10 ha vencido", async () => {
+    vi.setSystemTime(new Date("2020-12-10T23:30:00Z"));
+    const ayer = await altaDeEquipo("Monitor 03");
+    const hoy = await altaDeEquipo("Proyector 02");
+    await prestar(ayer, ANA, "2020-12-10");
+    await prestar(hoy, ANA, "2020-12-11");
+
+    expect((await vencidos()).json()).toEqual([{ id: ayer, nombre: "Monitor 03", persona: ANA, devolucion: "2020-12-10" }]);
+  });
+
+  it("criterio 4: el «Portátil 05» reservado hasta el 2020-11-01 y aún no entregado no aparece", async () => {
+    vi.setSystemTime(new Date("2020-10-01T10:00:00Z"));
+    const portatil = await altaDeEquipo("Portátil 05");
+    const solicitud = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, headers: { "x-email": ANA }, payload: { devolucion: "2020-11-01" } });
+    expect(solicitud.statusCode).toBe(201);
+    vi.setSystemTime(new Date("2020-12-11T10:00:00Z"));
+
+    expect((await vencidos()).json()).toEqual([]);
+  });
+
+  it("un equipo prestado y ya devuelto no aparece", async () => {
+    const monitor = await altaDeEquipo("Monitor 03");
+    await prestar(monitor, ANA, "2020-12-01");
+    const devolucion = await app.inject({ method: "POST", url: `/api/equipos/${monitor}/devolucion`, headers: { "x-email": IT } });
+    expect(devolucion.statusCode).toBe(200);
+
+    expect((await vencidos()).json()).toEqual([]);
+  });
+});
+
 describe("Entregar un equipo reservado (HU-IT-02)", () => {
   let app: FastifyInstance;
   let almacen: Almacen;
