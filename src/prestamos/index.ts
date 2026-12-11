@@ -10,6 +10,7 @@ import {
   listarEquiposConEstado,
   listarVencidos,
   prestarEquipo,
+  registrarDevolucion,
   SIN_SESION,
   solicitarEquipo,
   SOLO_IT,
@@ -82,6 +83,15 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       }
     },
   );
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", { preHandler: soloIt }, async (request, reply) => {
+    request.log.info({ operacion: "prestamos.registrarDevolucion", persona: request.persona?.email, equipo: request.params.id }, "Devolución de un equipo");
+    try {
+      return await reply.code(200).send(await registrarDevolucion(almacen, request.params.id));
+    } catch (error) {
+      return responderError(reply, error);
+    }
+  });
 
   app.get("/api/prestamos/vencidos", { preHandler: soloIt }, async (request) => {
     request.log.info({ operacion: "prestamos.listarVencidos", persona: request.persona?.email }, "Préstamos vencidos");
