@@ -15,6 +15,7 @@ import {
   prestarEquipo,
   SIN_SESION,
   sinPermisoDeIT,
+  verHistorial,
 } from "./prestamos.js";
 
 /**
@@ -83,6 +84,17 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     const sinPermiso = sinPermisoDeIT(request.persona, process.env.CORREOS_IT);
     if (sinPermiso) return reply.code(sinPermiso.status).send({ error: sinPermiso.error });
     return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid(new Date())));
+  });
+
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    const sinPermiso = sinPermisoDeIT(request.persona, process.env.CORREOS_IT);
+    if (sinPermiso) return reply.code(sinPermiso.status).send({ error: sinPermiso.error });
+    const resultado = await verHistorial(almacen, request.params.id).catch((error: unknown) => {
+      if (error instanceof ErrorDePrestamos) return error;
+      throw error;
+    });
+    if (resultado instanceof ErrorDePrestamos) return reply.code(resultado.status).send({ error: resultado.message });
+    return reply.code(200).send(resultado);
   });
   return Promise.resolve();
 };

@@ -12,6 +12,9 @@ import {
   hoyEnMadrid,
   listarEquipos,
   listarVencidos,
+  devolverEquipo,
+  pedirEquipo,
+  prestarEquipo,
   sinPermisoDeIT,
 } from "./prestamos.js";
 
@@ -769,6 +772,80 @@ describe("apuntar la devolución de un equipo (HU-PRE-04)", () => {
   it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
     vi.stubEnv("CORREOS_IT", "it@empresa.com");
     const respuesta = await devolver(await servidor(await conMonitorDeAna("prestado"), null), "mon-03");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+function verHistorialDe(instancia: FastifyInstance, id: string) {
+  return instancia.inject({ method: "GET", url: `/api/equipos/${id}/historial` });
+}
+
+/**
+ * Un almacén con el «Portátil 07» prestado a luis.gomez@empresa.com y devuelto, y después reservado a
+ * ana.perez@empresa.com hasta el 2099-11-20, y el «Monitor 03» prestado a ana.perez@empresa.com.
+ */
+async function conHistorialDelPortatil(): Promise<Almacen> {
+  const almacen = await conPortatil();
+  await almacen.guardar("equipos_equipos", "mon-03", { id: "mon-03", nombre: "Monitor 03" });
+  relojEn("2020-11-01T10:00:00Z");
+  await prestarEquipo(almacen, "pc-07", LUIS.email, "2020-11-20");
+  await prestarEquipo(almacen, "mon-03", ANA.email, "2099-11-20");
+  vi.setSystemTime(new Date("2020-11-20T10:00:00Z"));
+  await devolverEquipo(almacen, "pc-07");
+  vi.setSystemTime(new Date("2020-11-21T10:00:00Z"));
+  await pedirEquipo(almacen, "pc-07", ANA.email, "2099-11-20");
+  vi.useRealTimers();
+  return almacen;
+}
+
+describe("consultar el historial de un equipo (HU-SEG-02)", () => {
+  it("el «Portátil 07»: IT recibe 200 con la reserva de ana.perez@empresa.com primero y el préstamo devuelto de luis.gomez@empresa.com después", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verHistorialDe(await servidor(await conHistorialDelPortatil(), IT_MAYUSCULAS), "pc-07");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "reservado" },
+      { persona: "luis.gomez@empresa.com", devolucion: "2020-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("un equipo sin préstamos tiene el historial vacío", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verHistorialDe(await servidor(await conPortatil(), IT_MAYUSCULAS), "pc-07");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("el préstamo activo va antes que el devuelto aunque se crearan en el mismo instante", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conPortatil();
+    relojEn("2020-11-01T10:00:00Z");
+    await prestarEquipo(almacen, "pc-07", LUIS.email, "2020-11-20");
+    await devolverEquipo(almacen, "pc-07");
+    await pedirEquipo(almacen, "pc-07", ANA.email, "2099-11-20");
+    vi.useRealTimers();
+    const respuesta = await verHistorialDe(await servidor(almacen, IT_MAYUSCULAS), "pc-07");
+    expect(respuesta.json<{ estado: string }[]>().map((entrada) => entrada.estado)).toEqual(["reservado", "devuelto"]);
+  });
+
+  it("GET /api/equipos/no-existe/historial recibe 404 «No existe el equipo»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verHistorialDe(await servidor(await conPortatil(), IT_MAYUSCULAS), "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("ana.perez@empresa.com, que no es de IT, recibe 403 «Solo IT puede hacer esto.»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verHistorialDe(await servidor(await conHistorialDelPortatil(), ANA), "pc-07");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await verHistorialDe(await servidor(await conPortatil(), null), "pc-07");
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
