@@ -561,3 +561,90 @@ describe("prestar un equipo en el mostrador (HU-PRE-03)", () => {
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
 });
+
+function devolver(instancia: FastifyInstance, id: string) {
+  return instancia.inject({ method: "POST", url: `/api/equipos/${id}/devolucion` });
+}
+
+/** Un almacén con el «Monitor 03» con un préstamo activo de ana.perez@empresa.com en el estado indicado. */
+async function conMonitorDeAna(estado: "reservado" | "prestado", devolucion = "2099-11-20"): Promise<Almacen> {
+  const almacen = await conMonitor();
+  await almacen.guardar("prestamos_prestamos", "p1", {
+    id: "p1", equipoId: "mon-03", persona: ANA.email, devolucion, estado, creado: "2020-11-01T10:00:00.000Z",
+  });
+  await almacen.guardar("prestamos_ocupaciones", "mon-03", { prestamoId: "p1" });
+  return almacen;
+}
+
+describe("apuntar la devolución de un equipo (HU-PRE-04)", () => {
+  it("el «Monitor 03» prestado a ana.perez@empresa.com: IT recibe 200 disponible, sin persona ni devolucion", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conMonitorDeAna("prestado");
+    const respuesta = await devolver(await servidor(almacen, IT_MAYUSCULAS), "mon-03");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id: "mon-03", nombre: "Monitor 03", estado: "disponible" });
+    expect(await listarEquipos(almacen)).toEqual([{ id: "mon-03", nombre: "Monitor 03", estado: "disponible" }]);
+    // El préstamo se queda, devuelto, para el historial del equipo.
+    expect(await almacen.listar("prestamos_prestamos")).toEqual([expect.objectContaining({ id: "p1", persona: ANA.email, estado: "devuelto" })]);
+  });
+
+  it("el «Monitor 03» reservado a ana.perez@empresa.com: IT recibe 409 «El equipo no está prestado» y sigue reservado", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conMonitorDeAna("reservado");
+    const respuesta = await devolver(await servidor(almacen, IT_MAYUSCULAS), "mon-03");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect(await listarEquipos(almacen)).toEqual([
+      { id: "mon-03", nombre: "Monitor 03", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("un equipo disponible tampoco está prestado: 409 «El equipo no está prestado»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await devolver(await servidor(await conMonitor(), IT_MAYUSCULAS), "mon-03");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("devolver dos veces el mismo equipo: la segunda recibe 409 y el equipo se puede volver a prestar", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conMonitorDeAna("prestado");
+    const instancia = await servidor(almacen, IT_MAYUSCULAS);
+    expect((await devolver(instancia, "mon-03")).statusCode).toBe(200);
+    const segunda = await devolver(instancia, "mon-03");
+    expect(segunda.statusCode).toBe(409);
+    expect(segunda.json()).toEqual({ error: "El equipo no está prestado" });
+    expect((await prestar(instancia, "mon-03", { persona: LUIS.email, devolucion: "2099-11-20" })).statusCode).toBe(201);
+  });
+
+  it("un préstamo vencido devuelto deja de aparecer en los vencidos", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const instancia = await servidor(await conMonitorDeAna("prestado", "2020-11-20"), IT_MAYUSCULAS);
+    expect((await verVencidos(instancia)).json()).toHaveLength(1);
+    expect((await devolver(instancia, "mon-03")).statusCode).toBe(200);
+    expect((await verVencidos(instancia)).json()).toEqual([]);
+  });
+
+  it("POST /api/equipos/no-existe/devolucion recibe 404 «No existe el equipo»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await devolver(await servidor(await conMonitor(), IT_MAYUSCULAS), "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("ana.perez@empresa.com, que no es de IT, recibe 403 «Solo IT puede hacer esto.» y el equipo sigue prestado", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const almacen = await conMonitorDeAna("prestado");
+    const respuesta = await devolver(await servidor(almacen, ANA), "mon-03");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await listarEquipos(almacen))[0]?.estado).toBe("prestado");
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com");
+    const respuesta = await devolver(await servidor(await conMonitorDeAna("prestado"), null), "mon-03");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});

@@ -28,13 +28,15 @@ const COLUMNAS = [
  * Mostrador de IT (pantalla prestamos-mostrador): solo IT. Primero GET /api/prestamos/vencidos, que responde 403 a quien
  * no es de IT (HU-ACC-02); después los equipos de GET /api/equipos con su estado, marcando los prestados vencidos.
  * IT entrega un equipo reservado con POST /api/equipos/{id}/entrega (HU-PRE-02) y presta en el mostrador un equipo
- * disponible a una persona con su fecha de devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03).
+ * disponible a una persona con su fecha de devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03) y apunta la
+ * devolución de un equipo prestado con POST /api/equipos/{id}/devolucion (HU-PRE-04).
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [vencidos, setVencidos] = useState<Set<string>>(new Set());
   const [elegido, setElegido] = useState<string | null>(null);
   const [aPrestar, setAPrestar] = useState<string | null>(null);
+  const [aDevolver, setADevolver] = useState<string | null>(null);
   const [persona, setPersona] = useState("");
   const [devolucion, setDevolucion] = useState("");
   const [hecho, setHecho] = useState<string | null>(null);
@@ -58,6 +60,8 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const equipoId = elegido !== null && reservados.some((equipo) => equipo.id === elegido) ? elegido : (reservados[0]?.id ?? null);
   const disponibles = (equipos ?? []).filter((equipo) => equipo.estado === "disponible");
   const disponibleId = aPrestar !== null && disponibles.some((equipo) => equipo.id === aPrestar) ? aPrestar : (disponibles[0]?.id ?? null);
+  const prestados = (equipos ?? []).filter((equipo) => equipo.estado === "prestado");
+  const prestadoId = aDevolver !== null && prestados.some((equipo) => equipo.id === aDevolver) ? aDevolver : (prestados[0]?.id ?? null);
 
   /** Hace una operación sobre un equipo y, si va bien, lo cambia en la tabla y enseña el aviso; si falla, el mensaje de la API. */
   const operar = (operacion: Promise<Equipo>, aviso: (equipo: Equipo) => string, despues: () => void) => {
@@ -104,6 +108,17 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
             setVencidos(new Set(lista.map((vencido) => vencido.id)));
           })
           .catch(() => undefined);
+      },
+    );
+  };
+
+  const devolver = () => {
+    if (prestadoId === null) return;
+    operar(
+      api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(prestadoId)}/devolucion`, { metodo: "POST" }),
+      (equipo) => `«${equipo.nombre}» devuelto: vuelve a estar disponible.`,
+      () => {
+        setADevolver(null);
       },
     );
   };
@@ -158,6 +173,19 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
           <Campo etiqueta="Fecha de devolución" tipo="date" valor={devolucion} alCambiar={setDevolucion} obligatorio />
           <Boton variante="primario" enviar desactivado={enviando}>
             Prestar
+          </Boton>
+        </Formulario>
+      )}
+      {prestados.length > 0 && (
+        <Formulario etiqueta="Apuntar la devolución de un equipo prestado" alEnviar={devolver}>
+          <Selector
+            etiqueta="Equipo prestado"
+            opciones={prestados.map((equipo) => ({ id: equipo.id, texto: `${equipo.nombre} (${equipo.persona ?? ""})` }))}
+            valor={prestadoId}
+            alCambiar={setADevolver}
+          />
+          <Boton variante="primario" enviar desactivado={enviando}>
+            Apuntar la devolución
           </Boton>
         </Formulario>
       )}

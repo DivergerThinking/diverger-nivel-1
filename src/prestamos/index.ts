@@ -4,6 +4,7 @@ import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import {
   devolucionDe,
+  devolverEquipo,
   entregarEquipo,
   ErrorDePrestamos,
   hoyEnMadrid,
@@ -65,6 +66,17 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       });
     if (resultado instanceof ErrorDePrestamos) return reply.code(resultado.status).send({ error: resultado.message });
     return reply.code(201).send(resultado);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    const sinPermiso = sinPermisoDeIT(request.persona, process.env.CORREOS_IT);
+    if (sinPermiso) return reply.code(sinPermiso.status).send({ error: sinPermiso.error });
+    const resultado = await devolverEquipo(almacen, request.params.id).catch((error: unknown) => {
+      if (error instanceof ErrorDePrestamos) return error;
+      throw error;
+    });
+    if (resultado instanceof ErrorDePrestamos) return reply.code(resultado.status).send({ error: resultado.message });
+    return reply.code(200).send(resultado);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
