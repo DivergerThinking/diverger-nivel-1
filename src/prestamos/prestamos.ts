@@ -6,6 +6,7 @@ import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+export type EntradaHistorial = components["schemas"]["EntradaHistorial"];
 
 /** El préstamo activo de un equipo: uno como mucho por equipo, con el id del equipo (ADR 0001). */
 export interface PrestamoActivo {
@@ -175,4 +176,19 @@ export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Ven
     .filter((e) => e.estado === "prestado" && e.devolucion !== undefined && e.devolucion < hoy)
     .map((e): Vencido => ({ id: e.id, nombre: e.nombre, persona: e.persona ?? "", devolucion: e.devolucion ?? "" }))
     .sort((a, b) => a.devolucion.localeCompare(b.devolucion));
+}
+
+/**
+ * El historial de un equipo (HU-SEG-02): sus préstamos, del más reciente al más antiguo según cuándo empezaron, con la
+ * persona, la devolución y el estado. Si dos empezaron en el mismo instante, va antes el que no está devuelto: un equipo
+ * solo tiene un préstamo activo, y es siempre el último. Un id que no es de ningún equipo da 404 «No existe el equipo».
+ */
+export async function verHistorial(almacen: Almacen, equipoId: string): Promise<EntradaHistorial[]> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamos = await almacen.listar<Prestamo>(PRESTAMOS);
+  return prestamos
+    .filter((p) => p.equipoId === equipo.id)
+    .sort((a, b) => b.inicio.localeCompare(a.inicio) || Number(a.estado === "devuelto") - Number(b.estado === "devuelto"))
+    .map(({ persona, devolucion, estado }): EntradaHistorial => ({ persona, devolucion, estado }));
 }
