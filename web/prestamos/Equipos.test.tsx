@@ -33,6 +33,21 @@ describe("pantalla Equipos", () => {
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-ana" } });
   });
 
+  it("enseña el prestado con su persona y su devolución y el disponible sin persona ni devolución (HU-INV-02)", async () => {
+    const equipos = [
+      { id: "eq-1", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+      { id: "eq-2", nombre: "Proyector 02", estado: "disponible" },
+    ];
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta(equipos)));
+    render(<Equipos sesion={SESION} />);
+    await screen.findByText("Portátil 07");
+    const filas = screen.getAllByRole("row");
+    const portatil = filas.find((f) => f.textContent.includes("Portátil 07"));
+    const proyector = filas.find((f) => f.textContent.includes("Proyector 02"));
+    expect(portatil?.textContent).toBe("Portátil 07prestadoana.perez@empresa.com2099-11-20");
+    expect(proyector?.textContent).toBe("Proyector 02disponible");
+  });
+
   it("lleva la marca de la operación, también con la lista vacía", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta([])));
     const { container } = render(<Equipos sesion={SESION} />);
