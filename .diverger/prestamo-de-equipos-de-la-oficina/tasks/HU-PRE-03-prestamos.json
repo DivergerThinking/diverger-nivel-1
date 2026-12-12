@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-PRE-03-prestamos",
+  "title": "Préstamos: prestar un equipo en el mostrador (HU-PRE-03)",
+  "status": "pending",
+  "story": "HU-PRE-03",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "screens": [{ "id": "prestamos-mostrador", "operations": ["prestamos.listarEquipos", "prestamos.prestarEquipo"] }],
+  "dependsOn": ["HU-PRE-02-prestamos", "HU-INV-01-equipos"]
+}
