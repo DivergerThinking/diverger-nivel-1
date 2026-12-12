@@ -36,7 +36,8 @@ const mensajeDe = (motivo: unknown): string => (motivo instanceof Error ? motivo
  * GET /api/prestamos/vencidos, que solo responde a las cuentas de CORREOS_IT (HU-ACC-02): enseña los vencidos o, si la
  * API lo rechaza, su mensaje tal cual. Enseña los equipos con GET /api/equipos y entrega uno reservado con
  * POST /api/equipos/{id}/entrega (HU-PRE-02), y presta uno disponible escribiendo la persona y la devolución con
- * POST /api/equipos/{id}/prestamo (HU-PRE-03). Si la API falla, enseña su mensaje tal cual. */
+ * POST /api/equipos/{id}/prestamo (HU-PRE-03), y apunta la devolución de uno prestado con
+ * POST /api/equipos/{id}/devolucion (HU-PRE-04). Si la API falla, enseña su mensaje tal cual. */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
   const [errorDeAcceso, setErrorDeAcceso] = useState<string | null>(null);
@@ -52,6 +53,10 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [errorAlPrestar, setErrorAlPrestar] = useState<string | null>(null);
   const [prestado, setPrestado] = useState<Equipo | null>(null);
   const [prestando, setPrestando] = useState(false);
+  const [idParaDevolver, setIdParaDevolver] = useState<string | null>(null);
+  const [errorAlDevolver, setErrorAlDevolver] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
+  const [devolviendo, setDevolviendo] = useState(false);
 
   const cargarEquipos = useCallback(() => {
     api<Equipo[]>(sesion, "/api/equipos")
@@ -81,6 +86,28 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible");
   // Igual para prestar: el elegido si sigue disponible o, si no, el primero disponible.
   const elegidoParaPrestar = disponibles.some((e) => e.id === idParaPrestar) ? idParaPrestar : (disponibles[0]?.id ?? null);
+
+  const prestados = (equipos ?? []).filter((e) => e.estado === "prestado");
+  // Igual para devolver: el elegido si sigue prestado o, si no, el primero prestado.
+  const elegidoParaDevolver = prestados.some((e) => e.id === idParaDevolver) ? idParaDevolver : (prestados[0]?.id ?? null);
+
+  const devolver = () => {
+    if (!elegidoParaDevolver) return;
+    setDevolviendo(true);
+    setErrorAlDevolver(null);
+    setDevuelto(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(elegidoParaDevolver)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setDevuelto(equipo);
+        cargarEquipos();
+      })
+      .catch((motivo: unknown) => {
+        setErrorAlDevolver(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setDevolviendo(false);
+      });
+  };
 
   const prestar = () => {
     if (!elegidoParaPrestar) return;
@@ -181,6 +208,22 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
           {prestado && (
             <Aviso tipo="exito">{`${prestado.nombre} prestado a ${prestado.persona ?? ""} hasta el ${prestado.devolucion ?? ""}.`}</Aviso>
           )}
+          <h3>Apuntar la devolución de un equipo prestado</h3>
+          <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.registrarDevolucion" alEnviar={devolver}>
+            <Selector
+              etiqueta="Equipo prestado"
+              nombre="id"
+              opciones={prestados.map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }))}
+              valor={elegidoParaDevolver}
+              alCambiar={setIdParaDevolver}
+              textoVacio="No hay equipos prestados"
+            />
+            <Boton variante="primario" enviar desactivado={devolviendo || !elegidoParaDevolver}>
+              Apuntar devolución
+            </Boton>
+          </Formulario>
+          {errorAlDevolver && <Aviso tipo="error">{errorAlDevolver}</Aviso>}
+          {devuelto && <Aviso tipo="exito">{`${devuelto.nombre} devuelto: vuelve a estar ${devuelto.estado}.`}</Aviso>}
         </>
       )}
       {vencidos && (

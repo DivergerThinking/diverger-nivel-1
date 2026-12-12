@@ -40,6 +40,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un error del contexto con el código HTTP y el mensaje que da la API. */
 export class ErrorDePrestamos extends Error {
@@ -143,6 +144,24 @@ export async function prestarEquipo(almacen: Almacen, equipoId: string, persona:
     tx.guardar(PRESTAMOS_ACTIVOS, equipo.id, activo);
     tx.guardar(PRESTAMOS, prestamoId, prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: quien, devolucion };
+  });
+}
+
+/**
+ * IT apunta la devolución de un equipo prestado (HU-PRE-04): el equipo deja de tener préstamo activo y vuelve a estar
+ * disponible, sin persona ni devolución, y su préstamo del historial queda devuelto. Se lee y se escribe en una
+ * transacción, así que no se devuelve un equipo que otra petición acaba de cambiar (ADR 0001).
+ */
+export async function registrarDevolucion(almacen: Almacen, equipoId: string): Promise<Equipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const activo = await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, equipo.id);
+    if (activo?.estado !== "prestado") throw new ErrorDePrestamos(409, NO_PRESTADO);
+    const prestamo = activo.prestamoId ? await tx.obtener<Prestamo>(PRESTAMOS, activo.prestamoId) : undefined;
+    tx.borrar(PRESTAMOS_ACTIVOS, equipo.id);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies Prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
   });
 }
 
