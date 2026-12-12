@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Equipos } from "./Equipos.js";
 import { pantallas } from "./index.js";
@@ -16,26 +16,43 @@ function simular(cuerpo: unknown, status = 200) {
   return fetch;
 }
 
+/** Simula la API por método y ruta: cada clave, como «GET /api/equipos», da las respuestas en orden. */
+function simularApi(respuestas: Record<string, { cuerpo: unknown; status?: number }[]>) {
+  const fetch = vi.fn((ruta: string, init?: RequestInit) => {
+    const lista = respuestas[`${init?.method ?? "GET"} ${ruta}`] ?? [];
+    const siguiente = lista.length > 1 ? lista.shift() : lista[0];
+    return Promise.resolve(siguiente ? respuesta(siguiente.cuerpo, siguiente.status) : respuesta({ error: "No existe la ruta" }, 404));
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
+const PORTATIL = { id: "eq-1", nombre: "Portátil 07", estado: "disponible" };
+const PROYECTOR = { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "empleado2@empresa.com", devolucion: "2099-11-20" };
+const MONITOR = { id: "eq-3", nombre: "Monitor 03", estado: "disponible" };
+
+const pedir = () => {
+  fireEvent.submit(screen.getByRole("form", { name: "Pedir un equipo" }));
+};
+
 describe("pantalla Equipos", () => {
   it("enseña los equipos con su estado, pedidos con el token de la sesión", async () => {
-    const fetch = simular([
-      { id: "eq-1", nombre: "Portátil 07", estado: "disponible" },
-      { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "empleado2@empresa.com", devolucion: "2099-11-20" },
-    ]);
+    const fetch = simular([PORTATIL, PROYECTOR]);
     render(<Equipos sesion={SESION} />);
     const tabla = await screen.findByRole("grid", { name: "Equipos" });
     expect(tabla.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
-    expect(screen.getByText("Portátil 07")).toBeTruthy();
-    expect(screen.getByText("disponible")).toBeTruthy();
-    expect(screen.getByText("Proyector 02")).toBeTruthy();
-    expect(screen.getByText("prestado")).toBeTruthy();
-    expect(screen.getByText("empleado2@empresa.com")).toBeTruthy();
-    expect(screen.getByText("2099-11-20")).toBeTruthy();
+    const enTabla = within(tabla);
+    expect(enTabla.getByText("Portátil 07")).toBeTruthy();
+    expect(enTabla.getByText("disponible")).toBeTruthy();
+    expect(enTabla.getByText("Proyector 02")).toBeTruthy();
+    expect(enTabla.getByText("prestado")).toBeTruthy();
+    expect(enTabla.getByText("empleado2@empresa.com")).toBeTruthy();
+    expect(enTabla.getByText("2099-11-20")).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-empleado" } });
   });
 
@@ -49,6 +66,81 @@ describe("pantalla Equipos", () => {
     simular({ error: "Inicia sesión con Google." }, 401);
     render(<Equipos sesion={SESION} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+  });
+});
+
+describe("pedir un equipo (HU-PRE-01)", () => {
+  it("el formulario lleva la marca de la operación y sus campos se llaman como en el contrato", async () => {
+    simular([PORTATIL, PROYECTOR]);
+    render(<Equipos sesion={SESION} />);
+    const formulario = await screen.findByRole("form", { name: "Pedir un equipo" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.solicitarEquipo");
+    expect(screen.getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+    const selector = document.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("eq-1");
+    // Solo se pueden pedir los equipos disponibles.
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["eq-1"]);
+  });
+
+  it("pide el equipo elegido con la fecha de devolución y el token de la sesión, y enseña la reserva", async () => {
+    const reservado = { ...MONITOR, estado: "reservado", persona: "empleado1@empresa.com", devolucion: "2099-11-20" };
+    const fetch = simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL, MONITOR] }, { cuerpo: [PORTATIL, reservado] }],
+      "POST /api/equipos/eq-3/solicitud": [{ cuerpo: reservado, status: 201 }],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    const selector = document.querySelector<HTMLSelectElement>('select[name="id"]');
+    if (!selector) throw new Error("Falta el selector del equipo");
+    fireEvent.change(selector, { target: { value: "eq-3" } });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    pedir();
+    expect((await screen.findByRole("status")).textContent).toContain("«Monitor 03» reservado a tu nombre hasta el 2099-11-20");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/solicitud", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-empleado", "content-type": "application/json" },
+      body: JSON.stringify({ devolucion: "2099-11-20" }),
+    });
+    await waitFor(() => {
+      expect(within(screen.getByRole("grid", { name: "Equipos" })).getByText("reservado")).toBeTruthy();
+    });
+    expect(within(screen.getByRole("grid", { name: "Equipos" })).getByText("empleado1@empresa.com")).toBeTruthy();
+  });
+
+  it("enseña tal cual el 409 «El equipo no está disponible»", async () => {
+    simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL] }],
+      "POST /api/equipos/eq-1/solicitud": [{ cuerpo: { error: "El equipo no está disponible" }, status: 409 }],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    pedir();
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está disponible");
+  });
+
+  it("enseña tal cual el 404 «No existe el equipo»", async () => {
+    simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL] }],
+      "POST /api/equipos/eq-1/solicitud": [{ cuerpo: { error: "No existe el equipo" }, status: 404 }],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    pedir();
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+  });
+
+  it("enseña tal cual el 400 «La fecha de devolución ya ha pasado»", async () => {
+    simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL] }],
+      "POST /api/equipos/eq-1/solicitud": [{ cuerpo: { error: "La fecha de devolución ya ha pasado" }, status: 400 }],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2020-11-20" } });
+    pedir();
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución ya ha pasado");
   });
 });
 

@@ -3,7 +3,14 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esCuentaDeIT, SOLO_IT } from "./cuentasIt.js";
-import { fechaEnMadrid, listarEquiposConEstado, listarVencidos } from "./prestamos.js";
+import {
+  ErrorDePrestamos,
+  fechaEnMadrid,
+  listarEquiposConEstado,
+  listarVencidos,
+  solicitarEquipo,
+  type EquipoConEstado,
+} from "./prestamos.js";
 
 /**
  * Rutas del contrato spec/contextos/prestamos/api.openapi.json. Todas exigen sesión: el servidor responde 401
@@ -12,6 +19,18 @@ import { fechaEnMadrid, listarEquiposConEstado, listarVencidos } from "./prestam
  */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
   app.get("/api/equipos", () => listarEquiposConEstado(almacen));
+
+  // Cualquier persona con sesión pide un equipo disponible, que queda reservado a su nombre (HU-PRE-01).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    let equipo: EquipoConEstado;
+    try {
+      equipo = await solicitarEquipo(almacen, request.params.id, request.persona?.email ?? "", request.body, fechaEnMadrid(new Date()));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(201).send(equipo);
+  });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
     // Las cuentas de IT se leen en cada petición de la configuración del despliegue, no del código.
