@@ -322,6 +322,55 @@ describe("POST /api/equipos/{id}/solicitud (HU-PRE-01)", () => {
   });
 });
 
+describe("POST /api/equipos/{id}/solicitud valida la fecha de devolución con el día de Madrid (HU-PRE-05)", () => {
+  // Solo se fija Date: hoy es 2099-11-20 en Madrid, aunque en UTC todavía sea 2099-11-19.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2099-11-19T23:30:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("con la fecha de hoy en Madrid recibe 201 con el equipo reservado y esa devolución", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar("token-empleado", id, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toMatchObject({ id, estado: "reservado", devolucion: "2099-11-20" });
+  });
+
+  it("con la de ayer en Madrid responde 400 «La fecha de devolución ya ha pasado», aunque en UTC sea hoy", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar("token-empleado", id, { devolucion: "2099-11-19" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+  });
+
+  it("con una fecha que no existe responde 400 «La fecha de devolución no es válida»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar("token-empleado", id, { devolucion: "2100-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("con un formato que no es AAAA-MM-DD responde 400 «La fecha de devolución no es válida»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar("token-empleado", id, { devolucion: "20/11/2099" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("sin la fecha responde 400 «Falta la fecha de devolución» y no reserva el equipo", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar("token-empleado", id, {});
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+    expect((await consultar("token-empleado")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+});
+
 describe("devolucionDeSolicitud", () => {
   it("acepta la fecha de hoy y las posteriores", () => {
     expect(devolucionDeSolicitud({ devolucion: "2020-11-20" }, "2020-11-20")).toBe("2020-11-20");

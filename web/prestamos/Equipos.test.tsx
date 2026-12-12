@@ -144,6 +144,56 @@ describe("pedir un equipo (HU-PRE-01)", () => {
   });
 });
 
+describe("validar la fecha de devolución (HU-PRE-05)", () => {
+  it("enseña tal cual el 400 «La fecha de devolución no es válida»", async () => {
+    simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL] }],
+      "POST /api/equipos/eq-1/solicitud": [{ cuerpo: { error: "La fecha de devolución no es válida" }, status: 400 }],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-02-28" } });
+    pedir();
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución no es válida");
+  });
+
+  it("sin fecha, pide igualmente el equipo y enseña tal cual el 400 «Falta la fecha de devolución»", async () => {
+    const fetch = simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL] }],
+      "POST /api/equipos/eq-1/solicitud": [{ cuerpo: { error: "Falta la fecha de devolución" }, status: 400 }],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    pedir();
+    expect((await screen.findByRole("alert")).textContent).toBe("Falta la fecha de devolución");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-1/solicitud", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-empleado", "content-type": "application/json" },
+      body: JSON.stringify({ devolucion: "" }),
+    });
+  });
+
+  it("al corregir la fecha y volver a pedir, quita el aviso del error y enseña la reserva", async () => {
+    const reservado = { ...PORTATIL, estado: "reservado", persona: "empleado1@empresa.com", devolucion: "2099-11-20" };
+    simularApi({
+      "GET /api/equipos": [{ cuerpo: [PORTATIL] }, { cuerpo: [reservado] }],
+      "POST /api/equipos/eq-1/solicitud": [
+        { cuerpo: { error: "La fecha de devolución ya ha pasado" }, status: 400 },
+        { cuerpo: reservado, status: 201 },
+      ],
+    });
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2020-11-20" } });
+    pedir();
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución ya ha pasado");
+    fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    pedir();
+    expect((await screen.findByRole("status")).textContent).toContain("«Portátil 07» reservado a tu nombre hasta el 2099-11-20");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("pantallas del contexto prestamos", () => {
   it("la de equipos la ve cualquier persona con la sesión iniciada", () => {
     const equipos = pantallas.find((p) => p.id === "prestamos-equipos");
