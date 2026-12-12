@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-ACC-02-equipos",
+  "title": "Equipos: reservar las operaciones de IT a sus cuentas (HU-ACC-02)",
+  "status": "pending",
+  "story": "HU-ACC-02",
+  "context": "equipos",
+  "modules": ["src/equipos", "web/equipos"],
+  "contracts": ["spec/contextos/equipos/api.openapi.json"],
+  "screens": [{ "id": "equipos-alta", "operations": ["equipos.crearEquipo", "prestamos.listarVencidos"] }],
+  "dependsOn": []
+}
