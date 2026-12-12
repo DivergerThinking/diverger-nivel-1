@@ -216,6 +216,58 @@ describe("listarVencidos", () => {
   });
 });
 
+describe("GET /api/prestamos/vencidos (HU-SEG-01)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Fija el reloj del servidor en el instante dado: la ruta calcula hoy en Madrid a partir de él. */
+  const relojEn = (instante: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instante));
+  };
+
+  it("criterio 1: hoy 2026-12-12 en Madrid ve primero «Proyector 02» (2026-11-30) y después «Portátil 07» (2026-12-05)", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    relojEn("2026-12-12T10:00:00Z");
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const portatil = await darDeAlta(app, "Portátil 07");
+    const proyector = await darDeAlta(app, "Proyector 02");
+    await prestar(almacen, portatil, "2026-12-05");
+    await prestar(almacen, proyector, "2026-11-30");
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: token(IT) });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: proyector, nombre: "Proyector 02", persona: ANA.email, devolucion: "2026-11-30" },
+      { id: portatil, nombre: "Portátil 07", persona: ANA.email, devolucion: "2026-12-05" },
+    ]);
+  });
+
+  it("criterio 2: hoy 2026-12-12 en Madrid, «Monitor 03» prestado hasta el 2026-12-12 no aparece", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    relojEn("2026-12-12T10:00:00Z");
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const monitor = await darDeAlta(app, "Monitor 03");
+    await prestar(almacen, monitor, "2026-12-12");
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: token(IT) });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("usa el día de Madrid: a las 23:30 UTC del 11 ya es 12 en Madrid y vence lo del 11", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    relojEn("2026-12-11T23:30:00Z");
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const monitor = await darDeAlta(app, "Monitor 03");
+    await prestar(almacen, monitor, "2026-12-11");
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: token(IT) });
+    expect(respuesta.json<{ nombre: string }[]>().map((v) => v.nombre)).toEqual(["Monitor 03"]);
+  });
+});
+
 describe("POST /api/equipos/{id}/solicitud (HU-PRE-01)", () => {
   const LUIS = "luis.gomez@empresa.com";
   const pedir = (servidor: FastifyInstance, id: string, email: string, payload: object) =>
