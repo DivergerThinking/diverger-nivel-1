@@ -1,6 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, Tabla } from "../kit/index.js";
+import { Aviso, Boton, EtiquetaEstado, Formulario, Selector, Tabla } from "../kit/index.js";
+
+interface Equipo {
+  id: string;
+  nombre: string;
+  estado: "disponible" | "reservado" | "prestado";
+  persona?: string;
+  devolucion?: string;
+}
 
 interface Vencido {
   id: string;
@@ -9,18 +17,44 @@ interface Vencido {
   devolucion: string;
 }
 
+const COLUMNAS_EQUIPOS = [
+  { id: "nombre", titulo: "Equipo" },
+  { id: "estado", titulo: "Estado" },
+  { id: "persona", titulo: "Persona" },
+  { id: "devolucion", titulo: "Devolución" },
+];
+
 const COLUMNAS_VENCIDOS = [
   { id: "nombre", titulo: "Equipo" },
   { id: "persona", titulo: "Persona" },
   { id: "devolucion", titulo: "Devolución" },
 ];
 
+const mensajeDe = (motivo: unknown): string => (motivo instanceof Error ? motivo.message : String(motivo));
+
 /** Mostrador de IT (spec/contextos/prestamos/pantallas.md, «prestamos-mostrador»): solo IT. Al abrirse lee
  * GET /api/prestamos/vencidos, que solo responde a las cuentas de CORREOS_IT (HU-ACC-02): enseña los vencidos o, si la
- * API lo rechaza, su mensaje tal cual. */
+ * API lo rechaza, su mensaje tal cual. Enseña los equipos con GET /api/equipos y entrega uno reservado con
+ * POST /api/equipos/{id}/entrega (HU-PRE-02). Si la API falla, enseña su mensaje tal cual. */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
   const [errorDeAcceso, setErrorDeAcceso] = useState<string | null>(null);
+  const [equipos, setEquipos] = useState<Equipo[] | null>(null);
+  const [errorDeEquipos, setErrorDeEquipos] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null);
+  const [errorAlEntregar, setErrorAlEntregar] = useState<string | null>(null);
+  const [entregado, setEntregado] = useState<Equipo | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  const cargarEquipos = useCallback(() => {
+    api<Equipo[]>(sesion, "/api/equipos")
+      .then((lista) => {
+        setEquipos(lista);
+      })
+      .catch((motivo: unknown) => {
+        setErrorDeEquipos(mensajeDe(motivo));
+      });
+  }, [sesion]);
 
   useEffect(() => {
     api<Vencido[]>(sesion, "/api/prestamos/vencidos")
@@ -28,14 +62,76 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
         setVencidos(lista);
       })
       .catch((motivo: unknown) => {
-        setErrorDeAcceso(motivo instanceof Error ? motivo.message : String(motivo));
+        setErrorDeAcceso(mensajeDe(motivo));
       });
-  }, [sesion]);
+    cargarEquipos();
+  }, [sesion, cargarEquipos]);
+
+  const reservados = (equipos ?? []).filter((e) => e.estado === "reservado");
+  // El equipo elegido, o el primero reservado si aún no se ha elegido ninguno o el elegido ya no está reservado.
+  const elegido = reservados.some((e) => e.id === id) ? id : (reservados[0]?.id ?? null);
+
+  const entregar = () => {
+    if (!elegido) return;
+    setEnviando(true);
+    setErrorAlEntregar(null);
+    setEntregado(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(elegido)}/entrega`, { metodo: "POST" })
+      .then((equipo) => {
+        setEntregado(equipo);
+        cargarEquipos();
+      })
+      .catch((motivo: unknown) => {
+        setErrorAlEntregar(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setEnviando(false);
+      });
+  };
 
   return (
     <section aria-labelledby="prestamos-mostrador">
       <h2 id="prestamos-mostrador">Mostrador de IT</h2>
       {errorDeAcceso && <Aviso tipo="error">{errorDeAcceso}</Aviso>}
+      {errorDeEquipos && <Aviso tipo="error">{errorDeEquipos}</Aviso>}
+      {equipos && (
+        <>
+          <h3>Equipos</h3>
+          <Tabla
+            etiqueta="Equipos del mostrador"
+            operacion="prestamos.listarEquipos"
+            columnas={COLUMNAS_EQUIPOS}
+            filas={equipos.map((e) => ({
+              id: e.id,
+              nombre: e.nombre,
+              estado: <EtiquetaEstado texto={e.estado} tono={e.estado === "disponible" ? "exito" : "neutro"} />,
+              persona: e.persona ?? "",
+              devolucion: e.devolucion ?? "",
+            }))}
+            vacia="No hay equipos dados de alta."
+          />
+          <h3>Entregar un equipo reservado</h3>
+          <Formulario etiqueta="Entregar un equipo" operacion="prestamos.entregarEquipo" alEnviar={entregar}>
+            <Selector
+              etiqueta="Equipo reservado"
+              nombre="id"
+              opciones={reservados.map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }))}
+              valor={elegido}
+              alCambiar={setId}
+              textoVacio="No hay equipos reservados"
+            />
+            <Boton variante="primario" enviar desactivado={enviando || !elegido}>
+              Entregar
+            </Boton>
+          </Formulario>
+          {errorAlEntregar && <Aviso tipo="error">{errorAlEntregar}</Aviso>}
+          {entregado && (
+            <Aviso tipo="exito">
+              {`${entregado.nombre} prestado a ${entregado.persona ?? ""} hasta el ${entregado.devolucion ?? ""}.`}
+            </Aviso>
+          )}
+        </>
+      )}
       {vencidos && (
         <>
           <h3>Préstamos vencidos</h3>
