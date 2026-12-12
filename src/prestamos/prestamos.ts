@@ -1,10 +1,41 @@
 // Lógica interna del contexto «prestamos»: los demás contextos no pueden importar este fichero.
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+
+/** Un préstamo, desde que se reserva o se presta hasta que se devuelve (contexto.md, «Modelo»). */
+export interface DocumentoPrestamo {
+  id: string;
+  equipoId: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  creadoEn: string;
+}
+
+/** Un documento por préstamo, con su id. */
+export const PRESTAMOS = "prestamos_prestamos";
+
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
+export const FALTA_DEVOLUCION = "Falta la fecha de devolución";
+export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
+export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
+
+/** Un error de una operación con el código HTTP y el mensaje del contrato. */
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
+}
 
 /** El estado de un equipo reservado o prestado. Sin documento, el equipo está disponible (contexto.md, «Persistencia»). */
 export interface DocumentoEstado {
@@ -35,6 +66,58 @@ export function fechaEnMadrid(momento: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(
     momento,
   );
+}
+
+/** Si el texto es una fecha AAAA-MM-DD que existe en el calendario (no, por ejemplo, 2026-02-30). */
+export function esFechaValida(texto: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+/**
+ * La fecha de devolución de una solicitud: tiene que venir, existir y no ser anterior a hoy (AAAA-MM-DD en Madrid).
+ * Lanza ErrorDePrestamos 400 con el mensaje del contrato.
+ */
+export function devolucionDeSolicitud(cuerpo: unknown, hoy: string): string {
+  const devolucion = cuerpo && typeof cuerpo === "object" ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
+  if (devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, FALTA_DEVOLUCION);
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+  if (devolucion < hoy) throw new ErrorDePrestamos(400, DEVOLUCION_PASADA);
+  return devolucion;
+}
+
+/**
+ * Reserva un equipo disponible a nombre de quien lo pide (HU-PRE-01). La comprobación de que está disponible y la
+ * reserva van en una transacción sobre el estado del equipo: de dos solicitudes a la vez, una sale bien y la otra
+ * recibe 409 (ADR 0002). Lanza ErrorDePrestamos con el código y el mensaje del contrato.
+ */
+export async function solicitarEquipo(
+  almacen: Almacen,
+  equipoId: string,
+  persona: string,
+  cuerpo: unknown,
+  hoy: string,
+): Promise<EquipoConEstado> {
+  const devolucion = devolucionDeSolicitud(cuerpo, hoy);
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamoId = randomUUID();
+  await almacen.transaccion(async (tx) => {
+    if (await tx.obtener<DocumentoEstado>(ESTADOS, equipoId)) throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    tx.guardar(ESTADOS, equipoId, { equipoId, estado: "reservado", persona, devolucion, prestamoId } satisfies DocumentoEstado);
+    tx.guardar(PRESTAMOS, prestamoId, {
+      id: prestamoId,
+      equipoId,
+      persona,
+      devolucion,
+      estado: "reservado",
+      creadoEn: new Date().toISOString(),
+    } satisfies DocumentoPrestamo);
+  });
+  return { id: equipoId, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
 }
 
 /**
