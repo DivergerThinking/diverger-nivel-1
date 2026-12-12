@@ -18,6 +18,7 @@ import {
   type Prestamo,
   type PrestamoActivo,
   registrarDevolucion,
+  verHistorial,
 } from "./prestamos.js";
 
 const ANA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
@@ -655,6 +656,119 @@ describe("POST /api/equipos/{id}/devolucion (HU-PRE-04)", () => {
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
     await solo.close();
+  });
+});
+
+describe("GET /api/equipos/{id}/historial (HU-SEG-02)", () => {
+  const LUIS = "luis.gomez@empresa.com";
+  const historial = (servidor: FastifyInstance, id: string, email = IT) =>
+    servidor.inject({ url: `/api/equipos/${id}/historial`, headers: token(email) });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Fija el reloj del servidor: cada préstamo guarda el instante en que empezó. */
+  const relojEn = (instante: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instante));
+  };
+
+  it("criterio 1: ve primero el préstamo de ana.perez@empresa.com reservado y después el de luis.gomez@empresa.com devuelto", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const id = await darDeAlta(app, "Portátil 07");
+    relojEn("2020-11-20T09:00:00Z");
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: token(IT), payload: { persona: LUIS, devolucion: "2020-11-25" } });
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: token(IT) });
+    relojEn("2020-11-26T09:00:00Z");
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: token(ANA.email), payload: { devolucion: "2099-11-20" } });
+    const respuesta = await historial(app, id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: ANA.email, devolucion: "2099-11-20", estado: "reservado" },
+      { persona: LUIS, devolucion: "2020-11-25", estado: "devuelto" },
+    ]);
+  });
+
+  it("criterio 2: un equipo que no existe recibe 404 «No existe el equipo»", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await historial(app, "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un equipo sin préstamos recibe 200 con una lista vacía, sin los préstamos de otros equipos", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const portatil = await darDeAlta(app, "Portátil 07");
+    const proyector = await darDeAlta(app, "Proyector 02");
+    await app.inject({ method: "POST", url: `/api/equipos/${proyector}/prestamo`, headers: token(IT), payload: { persona: LUIS, devolucion: "2099-11-20" } });
+    const respuesta = await historial(app, portatil);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("una cuenta que no es de IT recibe 403", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const id = await darDeAlta(app, "Portátil 07");
+    const respuesta = await historial(app, id, ANA.email);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ url: "/api/equipos/eq-1/historial" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+
+  it("la ruta responde 401 por sí misma si no hay persona", async () => {
+    const solo = Fastify();
+    solo.decorateRequest("persona", null);
+    await solo.register(rutas, { almacen: almacenEnMemoria() });
+    const respuesta = await solo.inject({ url: "/api/equipos/eq-1/historial" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    await solo.close();
+  });
+});
+
+describe("verHistorial", () => {
+  const LUIS = "luis.gomez@empresa.com";
+  const prestamo = (id: string, equipoId: string, persona: string, estado: Prestamo["estado"], inicio: string): Prestamo => ({
+    id,
+    equipoId,
+    persona,
+    devolucion: "2099-11-20",
+    estado,
+    inicio,
+  });
+
+  it("ordena del más reciente al más antiguo y, en el mismo instante, pone antes el que no está devuelto", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const id = await darDeAlta(app, "Portátil 07");
+    await almacen.guardar(PRESTAMOS, "p1", prestamo("p1", id, LUIS, "devuelto", "2020-11-01T09:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p3", prestamo("p3", id, ANA.email, "devuelto", "2020-11-10T09:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p4", prestamo("p4", id, LUIS, "prestado", "2020-11-10T09:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p2", prestamo("p2", id, ANA.email, "devuelto", "2020-11-05T09:00:00.000Z"));
+    const entradas = await verHistorial(almacen, id);
+    expect(entradas.map((e) => [e.persona, e.estado])).toEqual([
+      [LUIS, "prestado"],
+      [ANA.email, "devuelto"],
+      [ANA.email, "devuelto"],
+      [LUIS, "devuelto"],
+    ]);
+    expect(entradas[0]).toEqual({ persona: LUIS, devolucion: "2099-11-20", estado: "prestado" });
+  });
+
+  it("con un id que no es de ningún equipo falla con «No existe el equipo»", async () => {
+    await expect(verHistorial(almacenEnMemoria(), "no-existe")).rejects.toThrow("No existe el equipo");
   });
 });
 

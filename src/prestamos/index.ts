@@ -14,6 +14,7 @@ import {
   registrarDevolucion,
   SIN_SESION,
   SOLO_IT,
+  verHistorial,
 } from "./prestamos.js";
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
@@ -84,6 +85,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     if (!persona) return reply.code(401).send({ error: SIN_SESION });
     if (!esDeIt(persona.email)) return reply.code(403).send({ error: SOLO_IT });
     return reply.send(await listarVencidos(almacen, hoyEnMadrid()));
+  });
+
+  // Solo IT (HU-SEG-02): los préstamos de un equipo, del más reciente al más antiguo.
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: SIN_SESION });
+    if (!esDeIt(persona.email)) return reply.code(403).send({ error: SOLO_IT });
+    try {
+      return await reply.send(await verHistorial(almacen, request.params.id));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
   return Promise.resolve();
 };
