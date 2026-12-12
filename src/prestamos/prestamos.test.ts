@@ -371,6 +371,83 @@ describe("POST /api/equipos/{id}/solicitud valida la fecha de devolución con el
   });
 });
 
+const entregar = (token: string | null, id: string) =>
+  app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+
+describe("POST /api/equipos/{id}/entrega (HU-PRE-02)", () => {
+  it("IT entrega un equipo reservado y recibe 200 con el equipo prestado a la misma persona y devolución", async () => {
+    const id = await darDeAlta("Portátil 07");
+    expect((await solicitar("token-empleado", id, { devolucion: "2099-12-20" })).statusCode).toBe(201);
+    const respuesta = await entregar("token-it", id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({
+      id,
+      nombre: "Portátil 07",
+      estado: "prestado",
+      persona: "empleado1@empresa.com",
+      devolucion: "2099-12-20",
+    });
+    expect((await consultar("token-empleado")).json()).toEqual([
+      { id, nombre: "Portátil 07", estado: "prestado", persona: "empleado1@empresa.com", devolucion: "2099-12-20" },
+    ]);
+  });
+
+  it("el préstamo de la solicitud pasa a prestado", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await solicitar("token-empleado", id, { devolucion: "2099-12-20" });
+    await entregar("token-it", id);
+    const prestamos = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: id, persona: "empleado1@empresa.com", devolucion: "2099-12-20", estado: "prestado" });
+  });
+
+  it("si el equipo está disponible responde 409 «El equipo no está reservado»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await entregar("token-it", id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect((await consultar("token-empleado")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("si el equipo ya está prestado responde 409 «El equipo no está reservado»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await prestar(id, "empleado2@empresa.com", "2099-11-20");
+    const respuesta = await entregar("token-it", id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("de dos entregas a la vez, una recibe 200 y la otra 409 «El equipo no está reservado»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await solicitar("token-empleado", id, { devolucion: "2099-12-20" });
+    const respuestas = await Promise.all([entregar("token-it", id), entregar("token-it", id)]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([200, 409]);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("si no existe el equipo responde 404 «No existe el equipo»", async () => {
+    const respuesta = await entregar("token-it", "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un empleado recibe 403 «Solo IT puede hacer esto.» y el equipo sigue reservado", async () => {
+    const id = await darDeAlta("Portátil 07");
+    await solicitar("token-empleado", id, { devolucion: "2099-12-20" });
+    const respuesta = await entregar("token-empleado", id);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await almacen.obtener<DocumentoEstado>(ESTADOS, id))?.estado).toBe("reservado");
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await entregar(null, id);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 describe("devolucionDeSolicitud", () => {
   it("acepta la fecha de hoy y las posteriores", () => {
     expect(devolucionDeSolicitud({ devolucion: "2020-11-20" }, "2020-11-20")).toBe("2020-11-20");

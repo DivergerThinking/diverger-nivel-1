@@ -1,6 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, Tabla } from "../kit/index.js";
+import { Aviso, Boton, EtiquetaEstado, Formulario, Selector, Tabla } from "../kit/index.js";
+
+interface Equipo {
+  id: string;
+  nombre: string;
+  estado: "disponible" | "reservado" | "prestado";
+  persona?: string;
+  devolucion?: string;
+}
 
 interface Vencido {
   id: string;
@@ -9,41 +17,128 @@ interface Vencido {
   devolucion: string;
 }
 
+const mensaje = (motivo: unknown) => (motivo instanceof Error ? motivo.message : String(motivo));
+
 /**
  * Gestión de préstamos (spec/contextos/prestamos/pantallas.md, «prestamos-gestion»): solo para IT. Al abrirla lee
- * GET /api/prestamos/vencidos, la operación que dice que la persona es de IT (HU-ACC-02), y enseña su resultado. Si la
- * API falla, enseña su mensaje tal cual, por ejemplo «Solo IT puede hacer esto.».
+ * GET /api/prestamos/vencidos, la operación que dice que la persona es de IT (HU-ACC-02), y GET /api/equipos, con los
+ * equipos, su estado, la persona y la devolución. IT elige un equipo reservado y lo entrega con
+ * POST /api/equipos/{id}/entrega, que lo deja prestado (HU-PRE-02). Si la API falla, enseña su mensaje tal cual, por
+ * ejemplo «Solo IT puede hacer esto.» o «El equipo no está reservado».
  */
 export function Gestion({ sesion }: { sesion: Sesion }) {
   const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
+  const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [equipoId, setEquipoId] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [entregado, setEntregado] = useState<Equipo | null>(null);
+  const [errorEntrega, setErrorEntrega] = useState<string | null>(null);
+
+  const cargarEquipos = useCallback(() => {
+    api<Equipo[]>(sesion, "/api/equipos")
+      .then(setEquipos)
+      .catch((motivo: unknown) => {
+        setError(mensaje(motivo));
+      });
+  }, [sesion]);
 
   useEffect(() => {
     api<Vencido[]>(sesion, "/api/prestamos/vencidos")
       .then(setVencidos)
       .catch((motivo: unknown) => {
-        setError(motivo instanceof Error ? motivo.message : String(motivo));
+        setError(mensaje(motivo));
       });
   }, [sesion]);
+
+  useEffect(cargarEquipos, [cargarEquipos]);
+
+  const reservados = (equipos ?? []).filter((e) => e.estado === "reservado");
+  // Sin elección, el primer equipo reservado.
+  const elegido = reservados.some((e) => e.id === equipoId) ? equipoId : (reservados[0]?.id ?? null);
+
+  const entregar = () => {
+    setErrorEntrega(null);
+    setEntregado(null);
+    if (!elegido) return;
+    setEnviando(true);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(elegido)}/entrega`, { metodo: "POST" })
+      .then((equipo) => {
+        setEntregado(equipo);
+        setEquipoId(null);
+        cargarEquipos();
+      })
+      .catch((motivo: unknown) => {
+        setErrorEntrega(mensaje(motivo));
+      })
+      .finally(() => {
+        setEnviando(false);
+      });
+  };
 
   return (
     <section aria-labelledby="prestamos-gestion">
       <h2 id="prestamos-gestion">Gestión de préstamos</h2>
-      <h3>Préstamos vencidos</h3>
-      {vencidos && (
-        <Tabla
-          etiqueta="Préstamos vencidos"
-          operacion="prestamos.listarVencidos"
-          columnas={[
-            { id: "nombre", titulo: "Equipo" },
-            { id: "persona", titulo: "Persona" },
-            { id: "devolucion", titulo: "Devolución" },
-          ]}
-          filas={vencidos.map((v) => ({ id: v.id, nombre: v.nombre, persona: v.persona, devolucion: v.devolucion }))}
-          vacia="No hay préstamos vencidos."
-        />
-      )}
       {error && <Aviso tipo="error">{error}</Aviso>}
+      {equipos && (
+        <>
+          <h3>Equipos</h3>
+          <Tabla
+            etiqueta="Equipos"
+            operacion="prestamos.listarEquipos"
+            columnas={[
+              { id: "nombre", titulo: "Equipo" },
+              { id: "estado", titulo: "Estado" },
+              { id: "persona", titulo: "Persona" },
+              { id: "devolucion", titulo: "Devolución" },
+            ]}
+            filas={equipos.map((e) => ({
+              id: e.id,
+              nombre: e.nombre,
+              estado: <EtiquetaEstado texto={e.estado} tono={e.estado === "disponible" ? "exito" : "neutro"} />,
+              persona: e.persona ?? "",
+              devolucion: e.devolucion ?? "",
+            }))}
+            vacia="No hay equipos."
+          />
+          <h3>Entregar un equipo reservado</h3>
+          <Formulario etiqueta="Entregar un equipo" operacion="prestamos.entregarEquipo" alEnviar={entregar}>
+            <Selector
+              etiqueta="Equipo reservado"
+              nombre="id"
+              opciones={reservados.map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }))}
+              valor={elegido}
+              alCambiar={setEquipoId}
+              textoVacio="No hay equipos reservados"
+            />
+            <Boton variante="primario" enviar desactivado={enviando || !elegido}>
+              Entregar
+            </Boton>
+          </Formulario>
+          {errorEntrega && <Aviso tipo="error">{errorEntrega}</Aviso>}
+          {entregado && (
+            <Aviso tipo="exito">
+              «{entregado.nombre}» prestado a {entregado.persona} hasta el {entregado.devolucion}.
+            </Aviso>
+          )}
+        </>
+      )}
+      {vencidos && (
+        <>
+          <h3>Préstamos vencidos</h3>
+          <Tabla
+            etiqueta="Préstamos vencidos"
+            operacion="prestamos.listarVencidos"
+            columnas={[
+              { id: "nombre", titulo: "Equipo" },
+              { id: "persona", titulo: "Persona" },
+              { id: "devolucion", titulo: "Devolución" },
+            ]}
+            filas={vencidos.map((v) => ({ id: v.id, nombre: v.nombre, persona: v.persona, devolucion: v.devolucion }))}
+            vacia="No hay préstamos vencidos."
+          />
+        </>
+      )}
     </section>
   );
 }

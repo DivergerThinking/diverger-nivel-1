@@ -25,6 +25,7 @@ export const NO_DISPONIBLE = "El equipo no está disponible";
 export const FALTA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un error de una operación con el código HTTP y el mensaje del contrato. */
 export class ErrorDePrestamos extends Error {
@@ -118,6 +119,26 @@ export async function solicitarEquipo(
     } satisfies DocumentoPrestamo);
   });
   return { id: equipoId, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+}
+
+/**
+ * Entrega a su solicitante un equipo reservado, que pasa a prestado con la misma persona y devolución (HU-PRE-02). La
+ * comprobación de que está reservado y el cambio van en una transacción sobre el estado del equipo: de dos entregas a
+ * la vez, una sale bien y la otra recibe 409. Lanza ErrorDePrestamos con el código y el mensaje del contrato.
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const estado = await almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipoId);
+    if (actual?.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, actual.prestamoId);
+    const prestado: DocumentoEstado = { ...actual, estado: "prestado" };
+    tx.guardar(ESTADOS, equipoId, prestado);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies DocumentoPrestamo);
+    return prestado;
+  });
+  return { id: equipoId, nombre: equipo.nombre, estado: "prestado", persona: estado.persona, devolucion: estado.devolucion };
 }
 
 /**
