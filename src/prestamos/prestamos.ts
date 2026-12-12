@@ -39,6 +39,7 @@ export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
 
 /** Un error del contexto con el código HTTP y el mensaje que da la API. */
 export class ErrorDePrestamos extends Error {
@@ -116,6 +117,32 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     tx.guardar(PRESTAMOS_ACTIVOS, equipo.id, { ...activo, estado: "prestado" } satisfies PrestamoActivo);
     if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: activo.persona, devolucion: activo.devolucion };
+  });
+}
+
+/**
+ * IT presta en el mostrador un equipo disponible (HU-PRE-03): queda prestado a la persona hasta la fecha de devolución.
+ * La persona y la fecha son obligatorias y la fecha tiene que existir (AAAA-MM-DD), pero puede ser anterior a hoy: IT
+ * apunta a veces los préstamos con retraso, y uno así ya sale entre los vencidos. Como al pedir, el préstamo activo se
+ * crea en una transacción solo si el equipo no tiene ya uno (ADR 0001).
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, persona: unknown, fecha: unknown): Promise<Equipo> {
+  if (typeof persona !== "string" || persona.trim() === "" || fecha === undefined || fecha === null || fecha === "") {
+    throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_DEVOLUCION);
+  }
+  if (typeof fecha !== "string" || !esFechaValida(fecha)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+  const quien = persona.trim();
+  const devolucion: string = fecha;
+  const prestamoId = randomUUID();
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    if (await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, equipo.id)) throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    const activo: PrestamoActivo = { equipoId: equipo.id, persona: quien, devolucion, estado: "prestado", prestamoId };
+    const prestamo: Prestamo = { id: prestamoId, equipoId: equipo.id, persona: quien, devolucion, estado: "prestado", inicio: new Date().toISOString() };
+    tx.guardar(PRESTAMOS_ACTIVOS, equipo.id, activo);
+    tx.guardar(PRESTAMOS, prestamoId, prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: quien, devolucion };
   });
 }
 

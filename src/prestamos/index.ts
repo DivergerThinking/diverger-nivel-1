@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esDeIt } from "../equipos/index.js";
-import { entregarEquipo, ErrorDePrestamos, hoyEnMadrid, listarEquipos, listarVencidos, pedirEquipo, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import { entregarEquipo, ErrorDePrestamos, hoyEnMadrid, listarEquipos, listarVencidos, pedirEquipo, prestarEquipo, SIN_SESION, SOLO_IT } from "./prestamos.js";
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
@@ -33,6 +33,21 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     if (!esDeIt(persona.email)) return reply.code(403).send({ error: SOLO_IT });
     try {
       return await reply.send(await entregarEquipo(almacen, request.params.id));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  // Solo IT (HU-PRE-03): presta en el mostrador un equipo disponible, también con una devolución anterior a hoy.
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: SIN_SESION });
+    if (!esDeIt(persona.email)) return reply.code(403).send({ error: SOLO_IT });
+    const cuerpo: unknown = request.body;
+    const { persona: quien, devolucion } = (cuerpo && typeof cuerpo === "object" ? cuerpo : {}) as { persona?: unknown; devolucion?: unknown };
+    try {
+      return await reply.code(201).send(await prestarEquipo(almacen, request.params.id, quien, devolucion));
     } catch (error) {
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;
