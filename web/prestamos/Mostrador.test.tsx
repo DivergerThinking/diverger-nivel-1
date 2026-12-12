@@ -245,6 +245,92 @@ describe("prestar un equipo disponible en el Mostrador de IT (HU-PRE-03)", () =>
   });
 });
 
+describe("apuntar la devolución de un equipo prestado en el Mostrador de IT (HU-PRE-04)", () => {
+  const EQUIPOS = [
+    { id: "eq-1", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    { id: "eq-4", nombre: "Tableta 01", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-12-01" },
+    { id: "eq-5", nombre: "Monitor 03", estado: "disponible" },
+  ];
+
+  /** La API simulada con la ruta de la devolución; las demás, como en apiFalsa. */
+  function apiConDevolucion(devolucion: () => Response, equipos = () => respuesta(EQUIPOS)) {
+    return vi.fn<(ruta: string, opciones?: RequestInit) => Promise<Response>>((ruta) => {
+      if (ruta === "/api/equipos") return Promise.resolve(equipos());
+      if (ruta === "/api/prestamos/vencidos") return Promise.resolve(respuesta([]));
+      if (ruta.endsWith("/devolucion")) return Promise.resolve(devolucion());
+      return Promise.resolve(respuesta({}));
+    });
+  }
+
+  const devolver = () => {
+    fireEvent.submit(screen.getByRole("form", { name: "Apuntar una devolución" }));
+  };
+
+  it("lleva las marcas del contrato de pantallas: la operación en el formulario y el id del equipo", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({})));
+    const { container } = render(<Mostrador sesion={SESION} />);
+    await tablaDeEquipos();
+    const form = container.querySelector('[data-operacion="prestamos.registrarDevolucion"]');
+    expect(form).toBe(screen.getByRole("form", { name: "Apuntar una devolución" }));
+    expect(form?.querySelector('select[name="id"]')).toBeTruthy();
+  });
+
+  it("solo deja elegir los equipos prestados", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({})));
+    const { container } = render(<Mostrador sesion={SESION} />);
+    await tablaDeEquipos();
+    const opciones = [...container.querySelectorAll<HTMLOptionElement>('[data-operacion="prestamos.registrarDevolucion"] select[name="id"] option')]
+      .map((o) => o.value)
+      .filter(Boolean);
+    expect(opciones).toEqual(["eq-2", "eq-4"]);
+  });
+
+  it("apunta la devolución del equipo elegido con el token de la sesión y enseña que vuelve a estar disponible", async () => {
+    const fetch = apiConDevolucion(() => respuesta({ id: "eq-2", nombre: "Proyector 02", estado: "disponible" }));
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SESION} />);
+    await tablaDeEquipos();
+    devolver();
+    expect((await screen.findByRole("status")).textContent).toBe("Proyector 02 devuelto: vuelve a estar disponible.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-inventario" } });
+    // Después vuelve a leer los equipos para enseñar el disponible.
+    expect(fetch.mock.calls.filter(([ruta]) => ruta === "/api/equipos")).toHaveLength(2);
+  });
+
+  it("apunta la devolución de otro equipo prestado si la persona lo elige", async () => {
+    const fetch = apiConDevolucion(() => respuesta({ id: "eq-4", nombre: "Tableta 01", estado: "disponible" }));
+    vi.stubGlobal("fetch", fetch);
+    const { container } = render(<Mostrador sesion={SESION} />);
+    await tablaDeEquipos();
+    const selector = container.querySelector<HTMLSelectElement>('[data-operacion="prestamos.registrarDevolucion"] select[name="id"]');
+    if (!selector) throw new Error("Falta el selector de equipo prestado");
+    fireEvent.change(selector, { target: { value: "eq-4" } });
+    devolver();
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(fetch.mock.calls.some(([ruta, opciones]) => ruta === "/api/equipos/eq-4/devolucion" && opciones?.method === "POST")).toBe(true);
+  });
+
+  it.each([
+    ["El equipo no está prestado", 409],
+    ["No existe el equipo", 404],
+    ["Solo IT puede hacer esto.", 403],
+  ])("enseña el error de la devolución tal cual: %s", async (mensaje, status) => {
+    vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({ error: mensaje }, status)));
+    render(<Mostrador sesion={SESION} />);
+    await tablaDeEquipos();
+    devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+
+  it("sin equipos prestados no deja apuntar devoluciones", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion(() => respuesta({}), () => respuesta([EQUIPOS[0], EQUIPOS[3]])));
+    render(<Mostrador sesion={SESION} />);
+    await tablaDeEquipos();
+    expect(screen.getByRole("button", { name: "Apuntar devolución" }).hasAttribute("disabled")).toBe(true);
+  });
+});
+
 describe("pantalla del mostrador en el contexto prestamos", () => {
   const mostrador = pantallas.find((p) => p.id === "prestamos-mostrador");
 
