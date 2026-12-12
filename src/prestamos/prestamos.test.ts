@@ -4,7 +4,7 @@ import { tokenDeCabecera, type Persona, type VerificarToken } from "../../lib/au
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { rutas } from "./index.js";
-import { listarEquipos, PRESTAMOS_ACTIVOS, type PrestamoActivo } from "./prestamos.js";
+import { hoyEnMadrid, listarEquipos, listarVencidos, PRESTAMOS_ACTIVOS, type PrestamoActivo } from "./prestamos.js";
 
 const ANA: Persona = { email: "ana.perez@empresa.com", nombre: "Ana" };
 const IT = "it@empresa.com";
@@ -86,6 +86,84 @@ describe("GET /api/equipos (HU-ACC-01)", () => {
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
     await solo.close();
+  });
+});
+
+async function prestar(almacen: Almacen, equipoId: string, devolucion: string): Promise<void> {
+  const activo: PrestamoActivo = { equipoId, persona: ANA.email, devolucion, estado: "prestado" };
+  await almacen.guardar(PRESTAMOS_ACTIVOS, equipoId, activo);
+}
+
+describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
+  it("una cuenta de CORREOS_IT con otras mayúsculas recibe 200 con los vencidos", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com,Inventario@empresa.com");
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const portatil = await darDeAlta(app, "Portátil 07");
+    const proyector = await darDeAlta(app, "Proyector 02");
+    await prestar(almacen, portatil, "2020-11-20");
+    await prestar(almacen, proyector, "2099-11-20");
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: token("inventario@empresa.com") });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id: portatil, nombre: "Portátil 07", persona: ANA.email, devolucion: "2020-11-20" }]);
+  });
+
+  it("una cuenta que no está en CORREOS_IT recibe 403", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: token(ANA.email) });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin CORREOS_IT nadie es de IT", async () => {
+    vi.stubEnv("CORREOS_IT", "");
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos", headers: token(IT) });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ url: "/api/prestamos/vencidos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+
+  it("la ruta responde 401 por sí misma si no hay persona", async () => {
+    const solo = Fastify();
+    solo.decorateRequest("persona", null);
+    await solo.register(rutas, { almacen: almacenEnMemoria() });
+    const respuesta = await solo.inject({ url: "/api/prestamos/vencidos" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    await solo.close();
+  });
+});
+
+describe("listarVencidos", () => {
+  it("da los prestados con devolución anterior a hoy, del más antiguo al más reciente, sin los de hoy ni los reservados", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const portatil = await darDeAlta(app, "Portátil 07");
+    const proyector = await darDeAlta(app, "Proyector 02");
+    const monitor = await darDeAlta(app, "Monitor 03");
+    const reservado = await darDeAlta(app, "Tableta 01");
+    await prestar(almacen, portatil, "2026-12-05");
+    await prestar(almacen, proyector, "2026-11-30");
+    await prestar(almacen, monitor, "2026-12-12");
+    await almacen.guardar(PRESTAMOS_ACTIVOS, reservado, { equipoId: reservado, persona: ANA.email, devolucion: "2026-11-01", estado: "reservado" });
+    const vencidos = await listarVencidos(almacen, "2026-12-12");
+    expect(vencidos.map((v) => v.nombre)).toEqual(["Proyector 02", "Portátil 07"]);
+  });
+});
+
+describe("hoyEnMadrid", () => {
+  it("da la fecha de Madrid, que ya es el día siguiente cuando en UTC aún no lo es", () => {
+    expect(hoyEnMadrid(new Date("2026-12-11T23:30:00Z"))).toBe("2026-12-12");
+    expect(hoyEnMadrid(new Date("2026-12-12T10:00:00Z"))).toBe("2026-12-12");
   });
 });
 
