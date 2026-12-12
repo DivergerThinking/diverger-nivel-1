@@ -4,6 +4,7 @@ import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esCuentaDeIT, SOLO_IT } from "./cuentasIt.js";
 import {
+  entregarEquipo,
   ErrorDePrestamos,
   fechaEnMadrid,
   listarEquiposConEstado,
@@ -30,6 +31,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       throw error;
     }
     return reply.code(201).send(equipo);
+  });
+
+  // IT entrega un equipo reservado, que pasa a prestado con la persona y la devolución de la solicitud (HU-PRE-02).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", async (request, reply) => {
+    if (!esCuentaDeIT(request.persona?.email ?? "", process.env.CORREOS_IT)) {
+      return reply.code(403).send({ error: SOLO_IT });
+    }
+    try {
+      return await entregarEquipo(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
