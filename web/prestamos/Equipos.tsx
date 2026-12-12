@@ -14,7 +14,8 @@ interface Equipo {
  * Equipos (spec/contextos/prestamos/pantallas.md, «prestamos-equipos»): con la sesión iniciada con Google, la lista de
  * equipos de GET /api/equipos con su nombre y su estado y, si están reservados o prestados, la persona y la devolución
  * (HU-ACC-01, HU-ACC-03). La persona elige un equipo disponible y lo pide con su fecha de devolución con
- * POST /api/equipos/{id}/solicitud (HU-PRE-01). Si la API falla, enseña su mensaje tal cual.
+ * POST /api/equipos/{id}/solicitud (HU-PRE-01). Si la API falla, enseña su mensaje tal cual: también los de la fecha
+ * de devolución que falta, no existe o ya ha pasado, que valida la API con el día de Madrid (HU-PRE-05).
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
