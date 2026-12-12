@@ -94,6 +94,48 @@ async function prestar(almacen: Almacen, equipoId: string, devolucion: string): 
   await almacen.guardar(PRESTAMOS_ACTIVOS, equipoId, activo);
 }
 
+describe("GET /api/equipos con el estado de cada equipo (HU-INV-02)", () => {
+  const LUIS = "luis.gomez@empresa.com";
+
+  it("ve el prestado con su persona y su devolución y el disponible sin persona ni devolución", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const portatil = await darDeAlta(app, "Portátil 07");
+    const proyector = await darDeAlta(app, "Proyector 02");
+    await prestar(almacen, portatil, "2099-11-20");
+    const respuesta = await app.inject({ url: "/api/equipos", headers: token(LUIS) });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: portatil, nombre: "Portátil 07", estado: "prestado", persona: ANA.email, devolucion: "2099-11-20" },
+      { id: proyector, nombre: "Proyector 02", estado: "disponible" },
+    ]);
+  });
+
+  it("sin equipos dados de alta recibe 200 con una lista vacía", async () => {
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ url: "/api/equipos", headers: token(LUIS) });
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("un equipo devuelto sale disponible, sin persona ni devolución", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const proyector = await darDeAlta(app, "Proyector 02");
+    await prestar(almacen, proyector, "2099-11-20");
+    // Al apuntar la devolución el equipo deja de tener préstamo activo (ADR 0001).
+    await almacen.borrar(PRESTAMOS_ACTIVOS, proyector);
+    const respuesta = await app.inject({ url: "/api/equipos", headers: token(LUIS) });
+    expect(respuesta.statusCode).toBe(200);
+    const [equipo] = respuesta.json<Record<string, unknown>[]>();
+    expect(equipo).toEqual({ id: proyector, nombre: "Proyector 02", estado: "disponible" });
+    expect(equipo).not.toHaveProperty("persona");
+    expect(equipo).not.toHaveProperty("devolucion");
+  });
+});
+
 describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
   it("una cuenta de CORREOS_IT con otras mayúsculas recibe 200 con los vencidos", async () => {
     vi.stubEnv("CORREOS_IT", "it@empresa.com,Inventario@empresa.com");
