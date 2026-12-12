@@ -4,6 +4,7 @@ import { listarEquipos } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
+export type Vencido = components["schemas"]["Vencido"];
 
 /** El estado de un equipo reservado o prestado. Sin documento, el equipo está disponible (contexto.md, «Persistencia»). */
 export interface DocumentoEstado {
@@ -27,4 +28,24 @@ export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoCo
       ? { id, nombre, estado: estado.estado, persona: estado.persona, devolucion: estado.devolucion }
       : { id, nombre, estado: "disponible" };
   });
+}
+
+/** La fecha AAAA-MM-DD de ese momento en Madrid. */
+export function fechaEnMadrid(momento: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    momento,
+  );
+}
+
+/**
+ * Los préstamos vencidos: equipos prestados con la fecha de devolución anterior a hoy (AAAA-MM-DD en Madrid), del más
+ * antiguo al más reciente (contexto.md, «Invariantes»).
+ */
+export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Vencido[]> {
+  const [equipos, estados] = await Promise.all([listarEquipos(almacen), almacen.listar<DocumentoEstado>(ESTADOS)]);
+  const nombres = new Map(equipos.map((e) => [e.id, e.nombre]));
+  return estados
+    .filter((e) => e.estado === "prestado" && e.devolucion < hoy && nombres.has(e.equipoId))
+    .sort((a, b) => a.devolucion.localeCompare(b.devolucion))
+    .map((e) => ({ id: e.equipoId, nombre: nombres.get(e.equipoId) ?? "", persona: e.persona, devolucion: e.devolucion }));
 }
