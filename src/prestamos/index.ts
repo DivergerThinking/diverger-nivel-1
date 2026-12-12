@@ -12,6 +12,7 @@ import {
   prestarEquipo,
   registrarDevolucion,
   solicitarEquipo,
+  verHistorial,
   type EquipoConEstado,
 } from "./prestamos.js";
 
@@ -82,6 +83,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       return reply.code(403).send({ error: SOLO_IT });
     }
     return listarVencidos(almacen, fechaEnMadrid(new Date()));
+  });
+
+  // IT consulta los préstamos de un equipo, del más reciente al más antiguo (HU-SEG-02).
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    if (!esCuentaDeIT(request.persona?.email ?? "", process.env.CORREOS_IT)) {
+      return reply.code(403).send({ error: SOLO_IT });
+    }
+    try {
+      return await verHistorial(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
   return Promise.resolve();
 };

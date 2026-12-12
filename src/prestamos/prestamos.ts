@@ -6,6 +6,7 @@ import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+export type PrestamoHistorial = components["schemas"]["PrestamoHistorial"];
 
 /** Un préstamo, desde que se reserva o se presta hasta que se devuelve (contexto.md, «Modelo»). */
 export interface DocumentoPrestamo {
@@ -213,4 +214,20 @@ export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Ven
     .filter((e) => e.estado === "prestado" && e.devolucion < hoy && nombres.has(e.equipoId))
     .sort((a, b) => a.devolucion.localeCompare(b.devolucion))
     .map((e) => ({ id: e.equipoId, nombre: nombres.get(e.equipoId) ?? "", persona: e.persona, devolucion: e.devolucion }));
+}
+
+/**
+ * El historial de un equipo: sus préstamos, del más reciente al más antiguo, con la persona, la devolución y el estado
+ * (HU-SEG-02). Un equipo solo tiene un préstamo sin devolver a la vez y es el último, así que, si dos préstamos se
+ * crearon en el mismo instante, va primero el que no está devuelto. Lanza ErrorDePrestamos 404 si no existe el equipo.
+ */
+export async function verHistorial(almacen: Almacen, equipoId: string): Promise<PrestamoHistorial[]> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamos = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+  const devuelto = (p: DocumentoPrestamo) => (p.estado === "devuelto" ? 1 : 0);
+  return prestamos
+    .filter((p) => p.equipoId === equipoId)
+    .sort((a, b) => b.creadoEn.localeCompare(a.creadoEn) || devuelto(a) - devuelto(b))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
