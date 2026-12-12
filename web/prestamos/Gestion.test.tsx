@@ -207,6 +207,57 @@ describe("prestar un equipo en el mostrador (HU-PRE-03)", () => {
   });
 });
 
+const PROYECTOR = { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "empleado2@empresa.com", devolucion: "2099-12-20" };
+
+const formularioDeDevolucion = () => screen.findByRole("form", { name: "Apuntar una devolución" });
+
+const devolver = async () => {
+  fireEvent.submit(await formularioDeDevolucion());
+};
+
+describe("apuntar la devolución de un equipo (HU-PRE-04)", () => {
+  it("el formulario lleva la marca de la operación y solo deja elegir equipos prestados", async () => {
+    simularApi({ "GET /api/prestamos/vencidos": [{ cuerpo: [] }], "GET /api/equipos": [{ cuerpo: [PORTATIL, MONITOR, PROYECTOR] }] });
+    render(<Gestion sesion={SESION} />);
+    const formulario = await formularioDeDevolucion();
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.registrarDevolucion");
+    const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("eq-2");
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["eq-2"]);
+  });
+
+  it("apunta la devolución del equipo elegido con el token de la sesión y lo enseña disponible", async () => {
+    const disponible = { id: "eq-2", nombre: "Proyector 02", estado: "disponible" };
+    const fetch = simularApi({
+      "GET /api/prestamos/vencidos": [{ cuerpo: [] }],
+      "GET /api/equipos": [{ cuerpo: [PROYECTOR] }, { cuerpo: [disponible] }],
+      "POST /api/equipos/eq-2/devolucion": [{ cuerpo: disponible }],
+    });
+    render(<Gestion sesion={SESION} />);
+    await devolver();
+    expect((await screen.findByRole("status")).textContent).toContain("«Proyector 02» devuelto: vuelve a estar disponible.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    await waitFor(() => {
+      expect(within(screen.getByRole("grid", { name: "Equipos" })).getByText("disponible")).toBeTruthy();
+    });
+  });
+
+  it.each([
+    [409, "El equipo no está prestado"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("enseña tal cual el %i «%s»", async (status, error) => {
+    simularApi({
+      "GET /api/prestamos/vencidos": [{ cuerpo: [] }],
+      "GET /api/equipos": [{ cuerpo: [PROYECTOR] }],
+      "POST /api/equipos/eq-2/devolucion": [{ cuerpo: { error }, status }],
+    });
+    render(<Gestion sesion={SESION} />);
+    await devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe(error);
+  });
+});
+
 describe("visibilidad de la gestión de préstamos (HU-ACC-02)", () => {
   const gestion = pantallas.find((p) => p.id === "prestamos-gestion");
 

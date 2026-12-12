@@ -10,6 +10,7 @@ import {
   listarEquiposConEstado,
   listarVencidos,
   prestarEquipo,
+  registrarDevolucion,
   solicitarEquipo,
   type EquipoConEstado,
 } from "./prestamos.js";
@@ -60,6 +61,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       throw error;
     }
     return reply.code(201).send(equipo);
+  });
+
+  // IT apunta la devolución de un equipo prestado, que vuelve a estar disponible sin persona ni devolución (HU-PRE-04).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    if (!esCuentaDeIT(request.persona?.email ?? "", process.env.CORREOS_IT)) {
+      return reply.code(403).send({ error: SOLO_IT });
+    }
+    try {
+      return await registrarDevolucion(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
