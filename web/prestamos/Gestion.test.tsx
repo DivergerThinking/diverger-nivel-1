@@ -142,6 +142,71 @@ describe("entregar un equipo reservado (HU-PRE-02)", () => {
   });
 });
 
+const formularioDePrestamo = () => screen.findByRole("form", { name: "Prestar en el mostrador" });
+
+async function rellenarPrestamo(persona: string, devolucion: string) {
+  const formulario = within(await formularioDePrestamo());
+  fireEvent.change(formulario.getByLabelText("Persona"), { target: { value: persona } });
+  fireEvent.change(formulario.getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+}
+
+const prestar = async () => {
+  fireEvent.submit(await formularioDePrestamo());
+};
+
+describe("prestar un equipo en el mostrador (HU-PRE-03)", () => {
+  it("el formulario lleva la marca de la operación, sus campos se llaman como en el contrato y solo deja elegir equipos disponibles", async () => {
+    simularApi({ "GET /api/prestamos/vencidos": [{ cuerpo: [] }], "GET /api/equipos": [{ cuerpo: [PORTATIL, MONITOR] }] });
+    render(<Gestion sesion={SESION} />);
+    const formulario = await formularioDePrestamo();
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.prestarEquipo");
+    const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("eq-3");
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["eq-3"]);
+    expect(formulario.querySelector('input[name="persona"]')).toBeTruthy();
+    expect(formulario.querySelector('input[name="devolucion"]')).toBeTruthy();
+  });
+
+  it("presta el equipo elegido a la persona con la devolución, con el token de la sesión, y lo enseña prestado", async () => {
+    const prestado = { ...MONITOR, estado: "prestado", persona: "empleado2@empresa.com", devolucion: "2099-12-20" };
+    const fetch = simularApi({
+      "GET /api/prestamos/vencidos": [{ cuerpo: [] }],
+      "GET /api/equipos": [{ cuerpo: [MONITOR] }, { cuerpo: [prestado] }],
+      "POST /api/equipos/eq-3/prestamo": [{ cuerpo: prestado, status: 201 }],
+    });
+    render(<Gestion sesion={SESION} />);
+    await rellenarPrestamo("empleado2@empresa.com", "2099-12-20");
+    await prestar();
+    expect((await screen.findByRole("status")).textContent).toContain("«Monitor 03» prestado a empleado2@empresa.com hasta el 2099-12-20");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "empleado2@empresa.com", devolucion: "2099-12-20" }),
+    });
+    await waitFor(() => {
+      expect(within(screen.getByRole("grid", { name: "Equipos" })).getByText("prestado")).toBeTruthy();
+    });
+  });
+
+  it.each([
+    [409, "El equipo no está disponible"],
+    [400, "Faltan la persona o la fecha de devolución"],
+    [400, "La fecha de devolución no es válida"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("enseña tal cual el %i «%s»", async (status, error) => {
+    simularApi({
+      "GET /api/prestamos/vencidos": [{ cuerpo: [] }],
+      "GET /api/equipos": [{ cuerpo: [MONITOR] }],
+      "POST /api/equipos/eq-3/prestamo": [{ cuerpo: { error }, status }],
+    });
+    render(<Gestion sesion={SESION} />);
+    await rellenarPrestamo("empleado2@empresa.com", "2099-12-20");
+    await prestar();
+    expect((await screen.findByRole("alert")).textContent).toBe(error);
+  });
+});
+
 describe("visibilidad de la gestión de préstamos (HU-ACC-02)", () => {
   const gestion = pantallas.find((p) => p.id === "prestamos-gestion");
 
