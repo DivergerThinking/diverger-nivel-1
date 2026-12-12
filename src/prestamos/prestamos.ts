@@ -27,6 +27,7 @@ export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un error de una operación con el código HTTP y el mensaje del contrato. */
 export class ErrorDePrestamos extends Error {
@@ -179,6 +180,26 @@ export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: 
     } satisfies DocumentoPrestamo);
   });
   return { id: equipoId, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+}
+
+/**
+ * Apunta la devolución de un equipo prestado, que vuelve a disponible sin persona ni devolución, y su préstamo queda
+ * devuelto (HU-PRE-04). La comprobación de que está prestado y el cambio van en una transacción sobre el estado del
+ * equipo: de dos devoluciones a la vez, una sale bien y la otra recibe 409. Lanza ErrorDePrestamos con el código y el
+ * mensaje del contrato.
+ */
+export async function registrarDevolucion(almacen: Almacen, equipoId: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  await almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipoId);
+    if (actual?.estado !== "prestado") throw new ErrorDePrestamos(409, NO_PRESTADO);
+    const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, actual.prestamoId);
+    // Sin documento de estado, el equipo está disponible (contexto.md, «Persistencia»).
+    tx.borrar(ESTADOS, equipoId);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies DocumentoPrestamo);
+  });
+  return { id: equipoId, nombre: equipo.nombre, estado: "disponible" };
 }
 
 /**

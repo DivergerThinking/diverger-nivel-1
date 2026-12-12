@@ -24,8 +24,9 @@ const mensaje = (motivo: unknown) => (motivo instanceof Error ? motivo.message :
  * GET /api/prestamos/vencidos, la operación que dice que la persona es de IT (HU-ACC-02), y GET /api/equipos, con los
  * equipos, su estado, la persona y la devolución. IT elige un equipo reservado y lo entrega con
  * POST /api/equipos/{id}/entrega, que lo deja prestado (HU-PRE-02), o presta uno disponible en el mostrador con la
- * persona y la devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03). Si la API falla, enseña su mensaje tal cual,
- * por ejemplo «Solo IT puede hacer esto.», «El equipo no está reservado» o «Faltan la persona o la fecha de devolución».
+ * persona y la devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03), o apunta la devolución de uno prestado con
+ * POST /api/equipos/{id}/devolucion, que lo deja disponible (HU-PRE-04). Si la API falla, enseña su mensaje tal cual,
+ * por ejemplo «Solo IT puede hacer esto.», «El equipo no está reservado» o «El equipo no está prestado».
  */
 export function Gestion({ sesion }: { sesion: Sesion }) {
   const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
@@ -40,6 +41,9 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
   const [devolucion, setDevolucion] = useState("");
   const [prestado, setPrestado] = useState<Equipo | null>(null);
   const [errorPrestamo, setErrorPrestamo] = useState<string | null>(null);
+  const [equipoADevolver, setEquipoADevolver] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
+  const [errorDevolucion, setErrorDevolucion] = useState<string | null>(null);
 
   const cargarEquipos = useCallback(() => {
     api<Equipo[]>(sesion, "/api/equipos")
@@ -65,12 +69,35 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible");
   // Sin elección, el primer equipo disponible.
   const elegidoParaPrestar = disponibles.some((e) => e.id === equipoAPrestar) ? equipoAPrestar : (disponibles[0]?.id ?? null);
+  const prestados = (equipos ?? []).filter((e) => e.estado === "prestado");
+  // Sin elección, el primer equipo prestado.
+  const elegidoParaDevolver = prestados.some((e) => e.id === equipoADevolver) ? equipoADevolver : (prestados[0]?.id ?? null);
 
   const limpiarAvisos = () => {
     setErrorEntrega(null);
     setEntregado(null);
     setErrorPrestamo(null);
     setPrestado(null);
+    setErrorDevolucion(null);
+    setDevuelto(null);
+  };
+
+  const devolver = () => {
+    limpiarAvisos();
+    if (!elegidoParaDevolver) return;
+    setEnviando(true);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(elegidoParaDevolver)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setDevuelto(equipo);
+        setEquipoADevolver(null);
+        cargarEquipos();
+      })
+      .catch((motivo: unknown) => {
+        setErrorDevolucion(mensaje(motivo));
+      })
+      .finally(() => {
+        setEnviando(false);
+      });
   };
 
   const prestar = () => {
@@ -181,6 +208,22 @@ export function Gestion({ sesion }: { sesion: Sesion }) {
               «{prestado.nombre}» prestado a {prestado.persona} hasta el {prestado.devolucion}.
             </Aviso>
           )}
+          <h3>Apuntar una devolución</h3>
+          <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.registrarDevolucion" alEnviar={devolver}>
+            <Selector
+              etiqueta="Equipo prestado"
+              nombre="id"
+              opciones={prestados.map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }))}
+              valor={elegidoParaDevolver}
+              alCambiar={setEquipoADevolver}
+              textoVacio="No hay equipos prestados"
+            />
+            <Boton variante="primario" enviar desactivado={enviando || !elegidoParaDevolver}>
+              Apuntar la devolución
+            </Boton>
+          </Formulario>
+          {errorDevolucion && <Aviso tipo="error">{errorDevolucion}</Aviso>}
+          {devuelto && <Aviso tipo="exito">«{devuelto.nombre}» devuelto: vuelve a estar disponible.</Aviso>}
         </>
       )}
       {vencidos && (
