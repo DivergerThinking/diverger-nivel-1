@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esDeIt } from "../equipos/index.js";
-import { ErrorDePrestamos, hoyEnMadrid, listarEquipos, listarVencidos, pedirEquipo, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import { entregarEquipo, ErrorDePrestamos, hoyEnMadrid, listarEquipos, listarVencidos, pedirEquipo, SIN_SESION, SOLO_IT } from "./prestamos.js";
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
@@ -20,6 +20,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     const devolucion = cuerpo && typeof cuerpo === "object" ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
     try {
       return await reply.code(201).send(await pedirEquipo(almacen, request.params.id, persona.email, devolucion, hoyEnMadrid()));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  // Solo IT (HU-PRE-02): entrega un equipo reservado, que pasa a prestado.
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: SIN_SESION });
+    if (!esDeIt(persona.email)) return reply.code(403).send({ error: SOLO_IT });
+    try {
+      return await reply.send(await entregarEquipo(almacen, request.params.id));
     } catch (error) {
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;

@@ -38,6 +38,7 @@ export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un error del contexto con el código HTTP y el mensaje que da la API. */
 export class ErrorDePrestamos extends Error {
@@ -98,6 +99,23 @@ export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: s
     tx.guardar(PRESTAMOS_ACTIVOS, equipo.id, activo);
     tx.guardar(PRESTAMOS, prestamoId, prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+  });
+}
+
+/**
+ * IT entrega un equipo reservado (HU-PRE-02): pasa a prestado con la misma persona y fecha de devolución de la
+ * solicitud. Se lee y se escribe en una transacción, así que no se entrega un equipo que otra petición acaba de cambiar.
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<Equipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const activo = await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, equipo.id);
+    if (activo?.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    const prestamo = activo.prestamoId ? await tx.obtener<Prestamo>(PRESTAMOS, activo.prestamoId) : undefined;
+    tx.guardar(PRESTAMOS_ACTIVOS, equipo.id, { ...activo, estado: "prestado" } satisfies PrestamoActivo);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: activo.persona, devolucion: activo.devolucion };
   });
 }
 

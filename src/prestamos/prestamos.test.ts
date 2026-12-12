@@ -5,6 +5,8 @@ import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { rutas } from "./index.js";
 import {
+  entregarEquipo,
+  type Equipo,
   esFechaValida,
   hoyEnMadrid,
   listarEquipos,
@@ -308,6 +310,98 @@ describe("POST /api/equipos/{id}/solicitud (HU-PRE-01)", () => {
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
     await solo.close();
+  });
+});
+
+describe("POST /api/equipos/{id}/entrega (HU-PRE-02)", () => {
+  const entregar = (servidor: FastifyInstance, id: string, email = IT) =>
+    servidor.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: token(email) });
+
+  it("con el equipo reservado recibe 200 con el equipo prestado, la misma persona y la misma devolución", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const id = await darDeAlta(app, "Portátil 07");
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: token(ANA.email), payload: { devolucion: "2099-11-20" } });
+    const respuesta = await entregar(app, id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "prestado", persona: ANA.email, devolucion: "2099-11-20" });
+    const lista = await app.inject({ url: "/api/equipos", headers: token(ANA.email) });
+    expect(lista.json()).toEqual([{ id, nombre: "Portátil 07", estado: "prestado", persona: ANA.email, devolucion: "2099-11-20" }]);
+    const historial = await almacen.listar<Prestamo>(PRESTAMOS);
+    expect(historial.map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }))).toEqual([
+      { persona: ANA.email, devolucion: "2099-11-20", estado: "prestado" },
+    ]);
+  });
+
+  it("con el equipo disponible recibe 409 «El equipo no está reservado»", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const id = await darDeAlta(app, "Portátil 07");
+    const respuesta = await entregar(app, id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("con el equipo ya prestado recibe 409 «El equipo no está reservado»", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const id = await darDeAlta(app, "Portátil 07");
+    await prestar(almacen, id, "2099-11-20");
+    const respuesta = await entregar(app, id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("un equipo que no existe recibe 404 «No existe el equipo»", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await entregar(app, "no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("una cuenta que no es de IT recibe 403 y el equipo sigue reservado", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    app = await servidor(almacenEnMemoria());
+    const id = await darDeAlta(app, "Portátil 07");
+    await app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: token(ANA.email), payload: { devolucion: "2099-11-20" } });
+    const respuesta = await entregar(app, id, ANA.email);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    const lista = await app.inject({ url: "/api/equipos", headers: token(ANA.email) });
+    expect(lista.json<Equipo[]>()[0]?.estado).toBe("reservado");
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    app = await servidor(almacenEnMemoria());
+    const respuesta = await app.inject({ method: "POST", url: "/api/equipos/eq-1/entrega" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+
+  it("la ruta responde 401 por sí misma si no hay persona", async () => {
+    const solo = Fastify();
+    solo.decorateRequest("persona", null);
+    await solo.register(rutas, { almacen: almacenEnMemoria() });
+    const respuesta = await solo.inject({ method: "POST", url: "/api/equipos/eq-1/entrega" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    await solo.close();
+  });
+});
+
+describe("entregarEquipo", () => {
+  it("entrega un préstamo activo sin préstamo del historial y no cambia nada si falla", async () => {
+    vi.stubEnv("CORREOS_IT", IT);
+    const almacen = almacenEnMemoria();
+    app = await servidor(almacen);
+    const id = await darDeAlta(app, "Portátil 07");
+    await expect(entregarEquipo(almacen, id)).rejects.toThrow("El equipo no está reservado");
+    expect(await almacen.listar(PRESTAMOS_ACTIVOS)).toEqual([]);
+    await almacen.guardar(PRESTAMOS_ACTIVOS, id, { equipoId: id, persona: ANA.email, devolucion: "2099-11-20", estado: "reservado" } satisfies PrestamoActivo);
+    expect(await entregarEquipo(almacen, id)).toEqual({ id, nombre: "Portátil 07", estado: "prestado", persona: ANA.email, devolucion: "2099-11-20" });
   });
 });
 
