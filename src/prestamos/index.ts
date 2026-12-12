@@ -3,13 +3,27 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esDeIt } from "../equipos/index.js";
-import { hoyEnMadrid, listarEquipos, listarVencidos, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import { ErrorDePrestamos, hoyEnMadrid, listarEquipos, listarVencidos, pedirEquipo, SIN_SESION, SOLO_IT } from "./prestamos.js";
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
   app.get("/api/equipos", async (request, reply) => {
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
     return reply.send(await listarEquipos(almacen));
+  });
+
+  // Cualquiera con sesión (HU-PRE-01): la persona de la solicitud es el correo del token.
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const persona = request.persona;
+    if (!persona) return reply.code(401).send({ error: SIN_SESION });
+    const cuerpo: unknown = request.body;
+    const devolucion = cuerpo && typeof cuerpo === "object" ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
+    try {
+      return await reply.code(201).send(await pedirEquipo(almacen, request.params.id, persona.email, devolucion, hoyEnMadrid()));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
 
   // Solo IT (HU-ACC-02): las cuentas de CORREOS_IT.
