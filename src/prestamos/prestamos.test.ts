@@ -206,6 +206,47 @@ describe("GET /api/prestamos/vencidos solo para IT (HU-ACC-02)", () => {
   });
 });
 
+describe("GET /api/prestamos/vencidos con el día de Madrid (HU-SEG-01)", () => {
+  // Solo se fija Date: hoy es 2099-12-12 en Madrid, aunque en UTC todavía sea 2099-12-11.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2099-12-11T23:30:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("IT recibe 200 con el más antiguo primero, cada uno con id, nombre, persona y devolución, y sin el que vence hoy", async () => {
+    const monitor = await darDeAlta("Monitor 03");
+    const portatil = await darDeAlta("Portátil 07");
+    const proyector = await darDeAlta("Proyector 02");
+    await prestar(monitor, "empleado2@empresa.com", "2099-12-10");
+    await prestar(portatil, "empleado1@empresa.com", "2099-12-01");
+    await prestar(proyector, "empleado2@empresa.com", "2099-12-12");
+    const respuesta = await vencidos("token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: portatil, nombre: "Portátil 07", persona: "empleado1@empresa.com", devolucion: "2099-12-01" },
+      { id: monitor, nombre: "Monitor 03", persona: "empleado2@empresa.com", devolucion: "2099-12-10" },
+    ]);
+  });
+
+  it("cuenta como vencido el que vencía ayer en Madrid, aunque en UTC sea hoy", async () => {
+    const monitor = await darDeAlta("Monitor 03");
+    await prestar(monitor, "empleado2@empresa.com", "2099-12-11");
+    expect((await vencidos("token-it")).json()).toEqual([
+      { id: monitor, nombre: "Monitor 03", persona: "empleado2@empresa.com", devolucion: "2099-12-11" },
+    ]);
+  });
+
+  it("una sesión de empleado1@empresa.com recibe 403 «Solo IT puede hacer esto.»", async () => {
+    const respuesta = await vencidos("token-empleado");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+});
+
 describe("listarVencidos", () => {
   it("no cuenta los reservados ni los que vencen hoy", async () => {
     const monitor = await darDeAlta("Monitor 03");
