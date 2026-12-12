@@ -26,6 +26,7 @@ export const FALTA_DEVOLUCION = "Falta la fecha de devolución";
 export const DEVOLUCION_NO_VALIDA = "La fecha de devolución no es válida";
 export const DEVOLUCION_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_DEVOLUCION = "Faltan la persona o la fecha de devolución";
 
 /** Un error de una operación con el código HTTP y el mensaje del contrato. */
 export class ErrorDePrestamos extends Error {
@@ -139,6 +140,45 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     return prestado;
   });
   return { id: equipoId, nombre: equipo.nombre, estado: "prestado", persona: estado.persona, devolucion: estado.devolucion };
+}
+
+/**
+ * La persona y la fecha de devolución de un préstamo en el mostrador: tienen que venir las dos y la fecha tiene que
+ * existir, aunque sea anterior a hoy, porque IT a veces apunta los préstamos con retraso (HU-PRE-03). Lanza
+ * ErrorDePrestamos 400 con el mensaje del contrato.
+ */
+export function datosDePrestamo(cuerpo: unknown): { persona: string; devolucion: string } {
+  const { persona, devolucion } = cuerpo && typeof cuerpo === "object" ? (cuerpo as { persona?: unknown; devolucion?: unknown }) : {};
+  const falta = (valor: unknown) => valor === undefined || valor === null || (typeof valor === "string" && valor.trim() === "");
+  if (falta(persona) || falta(devolucion)) throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_DEVOLUCION);
+  if (typeof persona !== "string") throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_DEVOLUCION);
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, DEVOLUCION_NO_VALIDA);
+  return { persona: persona.trim(), devolucion };
+}
+
+/**
+ * Presta en el mostrador un equipo disponible a la persona que dice IT (HU-PRE-03). La comprobación de que está
+ * disponible y el préstamo van en una transacción sobre el estado del equipo: de un préstamo y una solicitud a la vez,
+ * uno sale bien y el otro recibe 409 (ADR 0002). Lanza ErrorDePrestamos con el código y el mensaje del contrato.
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: unknown): Promise<EquipoConEstado> {
+  const { persona, devolucion } = datosDePrestamo(cuerpo);
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamoId = randomUUID();
+  await almacen.transaccion(async (tx) => {
+    if (await tx.obtener<DocumentoEstado>(ESTADOS, equipoId)) throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    tx.guardar(ESTADOS, equipoId, { equipoId, estado: "prestado", persona, devolucion, prestamoId } satisfies DocumentoEstado);
+    tx.guardar(PRESTAMOS, prestamoId, {
+      id: prestamoId,
+      equipoId,
+      persona,
+      devolucion,
+      estado: "prestado",
+      creadoEn: new Date().toISOString(),
+    } satisfies DocumentoPrestamo);
+  });
+  return { id: equipoId, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
 }
 
 /**

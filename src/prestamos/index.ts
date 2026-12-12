@@ -9,6 +9,7 @@ import {
   fechaEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  prestarEquipo,
   solicitarEquipo,
   type EquipoConEstado,
 } from "./prestamos.js";
@@ -44,6 +45,21 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;
     }
+  });
+
+  // IT presta en el mostrador un equipo disponible a quien viene a pedirlo, aunque la devolución ya haya pasado (HU-PRE-03).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", async (request, reply) => {
+    if (!esCuentaDeIT(request.persona?.email ?? "", process.env.CORREOS_IT)) {
+      return reply.code(403).send({ error: SOLO_IT });
+    }
+    let equipo: EquipoConEstado;
+    try {
+      equipo = await prestarEquipo(almacen, request.params.id, request.body);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(201).send(equipo);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {

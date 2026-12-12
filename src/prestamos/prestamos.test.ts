@@ -7,6 +7,7 @@ import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { rutas } from "./index.js";
 import { esCuentaDeIT } from "./cuentasIt.js";
 import {
+  datosDePrestamo,
   devolucionDeSolicitud,
   esFechaValida,
   ESTADOS,
@@ -445,6 +446,140 @@ describe("POST /api/equipos/{id}/entrega (HU-PRE-02)", () => {
     const respuesta = await entregar(null, id);
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+const prestarEnMostrador = (token: string | null, id: string, payload: object) =>
+  app.inject({
+    method: "POST",
+    url: `/api/equipos/${id}/prestamo`,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    payload,
+  });
+
+describe("POST /api/equipos/{id}/prestamo (HU-PRE-03)", () => {
+  it("IT presta un equipo disponible y recibe 201 con el equipo prestado a la persona y con la devolución", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({
+      id,
+      nombre: "Monitor 03",
+      estado: "prestado",
+      persona: "empleado2@empresa.com",
+      devolucion: "2099-12-20",
+    });
+    expect((await consultar("token-empleado")).json()).toEqual([
+      { id, nombre: "Monitor 03", estado: "prestado", persona: "empleado2@empresa.com", devolucion: "2099-12-20" },
+    ]);
+  });
+
+  it("guarda el préstamo prestado con el equipo, la persona y la devolución", async () => {
+    const id = await darDeAlta("Monitor 03");
+    await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    const prestamos = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: id, persona: "empleado2@empresa.com", devolucion: "2099-12-20", estado: "prestado" });
+    expect((await almacen.obtener<DocumentoEstado>(ESTADOS, id))?.prestamoId).toBe(prestamos[0]?.id);
+  });
+
+  it("con una devolución ya pasada recibe 201 y el equipo aparece en GET /api/prestamos/vencidos", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2020-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect((await vencidos("token-it")).json()).toEqual([
+      { id, nombre: "Monitor 03", persona: "empleado2@empresa.com", devolucion: "2020-11-20" },
+    ]);
+  });
+
+  it("si el equipo está reservado a otra persona responde 409 «El equipo no está disponible» y sigue reservado", async () => {
+    const id = await darDeAlta("Monitor 03");
+    expect((await solicitar("token-empleado", id, { devolucion: "2099-12-20" })).statusCode).toBe(201);
+    const respuesta = await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.obtener<DocumentoEstado>(ESTADOS, id)).toMatchObject({ estado: "reservado", persona: "empleado1@empresa.com" });
+  });
+
+  it("si el equipo ya está prestado responde 409 «El equipo no está disponible»", async () => {
+    const id = await darDeAlta("Monitor 03");
+    await prestar(id, "empleado1@empresa.com", "2099-11-20");
+    const respuesta = await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("sin la persona responde 400 «Faltan la persona o la fecha de devolución» y el equipo sigue disponible", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador("token-it", id, { devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+    expect((await consultar("token-it")).json()).toEqual([{ id, nombre: "Monitor 03", estado: "disponible" }]);
+  });
+
+  it("sin la fecha de devolución responde 400 «Faltan la persona o la fecha de devolución»", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+  });
+
+  it("con una fecha que no existe responde 400 «La fecha de devolución no es válida»", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2099-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+  });
+
+  it("si no existe el equipo responde 404 «No existe el equipo»", async () => {
+    const respuesta = await prestarEnMostrador("token-it", "no-existe", { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("de una solicitud y un préstamo en el mostrador a la vez, uno recibe 201 y el otro 409, y el equipo queda a nombre de una sola persona", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuestas = await Promise.all([
+      solicitar("token-empleado", id, { devolucion: "2099-12-20" }),
+      prestarEnMostrador("token-it", id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" }),
+    ]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está disponible" });
+    const ganador = respuestas.find((r) => r.statusCode === 201)?.json<{ persona: string }>();
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+    expect((await almacen.obtener<DocumentoEstado>(ESTADOS, id))?.persona).toBe(ganador?.persona);
+  });
+
+  it("un empleado recibe 403 «Solo IT puede hacer esto.» y el equipo sigue disponible", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador("token-empleado", id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener(ESTADOS, id)).toBeUndefined();
+  });
+
+  it("sin sesión responde 401 «Inicia sesión con Google.»", async () => {
+    const id = await darDeAlta("Monitor 03");
+    const respuesta = await prestarEnMostrador(null, id, { persona: "empleado2@empresa.com", devolucion: "2099-12-20" });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("datosDePrestamo", () => {
+  it("acepta una devolución pasada y quita los espacios de la persona", () => {
+    expect(datosDePrestamo({ persona: " empleado2@empresa.com ", devolucion: "2020-11-20" })).toEqual({
+      persona: "empleado2@empresa.com",
+      devolucion: "2020-11-20",
+    });
+  });
+
+  it("rechaza la persona o la fecha que faltan o vienen vacías, y la fecha que no existe", () => {
+    expect(() => datosDePrestamo(null)).toThrow("Faltan la persona o la fecha de devolución");
+    expect(() => datosDePrestamo({ persona: " ", devolucion: "2099-12-20" })).toThrow("Faltan la persona o la fecha de devolución");
+    expect(() => datosDePrestamo({ persona: "empleado2@empresa.com", devolucion: "" })).toThrow("Faltan la persona o la fecha de devolución");
+    expect(() => datosDePrestamo({ persona: "empleado2@empresa.com", devolucion: "2099-02-30" })).toThrow("La fecha de devolución no es válida");
   });
 });
 
