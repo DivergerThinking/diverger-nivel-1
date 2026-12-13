@@ -41,6 +41,26 @@ describe("pantalla Equipos", () => {
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-ana" } });
   });
 
+  it("enseña un equipo disponible sin persona ni devolución y uno reservado con su persona y su devolución (HU-INV-02)", async () => {
+    simular(
+      respuesta([
+        { id: "pc-07", nombre: "Portátil 07", estado: "disponible" },
+        { id: "mo-02", nombre: "Monitor 02", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+      ]),
+    );
+    render(<Equipos sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    const portatil = (await within(tabla).findByText("Portátil 07")).closest<HTMLElement>('[role="row"]');
+    const monitor = within(tabla).getByText("Monitor 02").closest<HTMLElement>('[role="row"]');
+    if (!portatil || !monitor) throw new Error("Faltan las filas de los equipos");
+    expect(within(portatil).getByText("disponible")).toBeTruthy();
+    expect(within(portatil).queryByText("ana.perez@empresa.com")).toBeNull();
+    expect(within(portatil).queryByText("2099-11-20")).toBeNull();
+    expect(within(monitor).getByText("reservado")).toBeTruthy();
+    expect(within(monitor).getByText("ana.perez@empresa.com")).toBeTruthy();
+    expect(within(monitor).getByText("2099-11-20")).toBeTruthy();
+  });
+
   it("sin equipos lo dice, con la marca de la operación", async () => {
     simular(respuesta([]));
     render(<Equipos sesion={SESION} />);
