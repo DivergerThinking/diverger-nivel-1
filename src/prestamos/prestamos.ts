@@ -5,6 +5,7 @@ import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
+export type Vencido = components["schemas"]["Vencido"];
 type Solicitud = components["schemas"]["Solicitud"];
 
 /** Un error de una operación del contexto, con el código y el mensaje exacto de la API fijada. */
@@ -23,6 +24,7 @@ export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un préstamo, desde la solicitud o el préstamo en el mostrador, para el historial del equipo. */
 export interface DocumentoPrestamo {
@@ -115,4 +117,33 @@ export async function solicitarEquipo(almacen: Almacen, equipoId: string, person
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
   });
   return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+}
+
+/**
+ * IT entrega un equipo reservado: pasa a prestado con la misma persona y devolución de la solicitud, y el préstamo del
+ * historial también. Lee y escribe el estado y el préstamo en la misma transacción (ADR 0003).
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const entregado = await almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (actual?.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, actual.prestamoActivo);
+    const nuevo: DocumentoEstado = { ...actual, estado: "prestado" };
+    tx.guardar(ESTADOS, equipo.id, nuevo);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies DocumentoPrestamo);
+    return nuevo;
+  });
+  return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: entregado.persona, devolucion: entregado.devolucion };
+}
+
+/** Los equipos prestados con devolución anterior a hoy, del más antiguo al más reciente. */
+export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Vencido[]> {
+  const [equipos, estados] = await Promise.all([listarEquipos(almacen), almacen.listar<DocumentoEstado>(ESTADOS)]);
+  const nombres = new Map(equipos.map(({ id, nombre }) => [id, nombre]));
+  return estados
+    .filter((estado) => estado.estado === "prestado" && estado.devolucion < hoy && nombres.has(estado.equipoId))
+    .map(({ equipoId, persona, devolucion }): Vencido => ({ id: equipoId, nombre: nombres.get(equipoId) ?? "", persona, devolucion }))
+    .sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre));
 }

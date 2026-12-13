@@ -2,7 +2,16 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { ErrorDePrestamos, hoyEnMadrid, listarEquiposConEstado, solicitarEquipo, type EquipoConEstado } from "./prestamos.js";
+import { esCuentaDeIt, SOLO_IT } from "../equipos/index.js";
+import {
+  entregarEquipo,
+  ErrorDePrestamos,
+  hoyEnMadrid,
+  listarEquiposConEstado,
+  listarVencidos,
+  solicitarEquipo,
+  type EquipoConEstado,
+} from "./prestamos.js";
 
 const SIN_SESION = "Inicia sesión con Google.";
 
@@ -33,6 +42,22 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       throw error;
     }
     return reply.code(201).send(equipo);
+  });
+  // Solo IT: primero el permiso, así a quien no es de IT no se le dice si el equipo existe.
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", async (request, reply) => {
+    if (!esCuentaDeIt(request.persona?.email)) return reply.code(403).send({ error: SOLO_IT });
+    let equipo: EquipoConEstado;
+    try {
+      equipo = await entregarEquipo(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(200).send(equipo);
+  });
+  app.get("/api/prestamos/vencidos", async (request, reply) => {
+    if (!esCuentaDeIt(request.persona?.email)) return reply.code(403).send({ error: SOLO_IT });
+    return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid()));
   });
   return Promise.resolve();
 };

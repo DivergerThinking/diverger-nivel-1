@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import { crearEquipo } from "../equipos/equipos.js";
-import { ESTADOS, esFechaReal, fechaDeSolicitud, hoyEnMadrid, PRESTAMOS, solicitarEquipo, type DocumentoPrestamo } from "./prestamos.js";
+import {
+  entregarEquipo,
+  ESTADOS,
+  esFechaReal,
+  fechaDeSolicitud,
+  hoyEnMadrid,
+  listarVencidos,
+  PRESTAMOS,
+  solicitarEquipo,
+  type DocumentoEstado,
+  type DocumentoPrestamo,
+} from "./prestamos.js";
 
 describe("hoy en Madrid", () => {
   it("es el día de Madrid, no el de UTC", () => {
@@ -94,5 +105,77 @@ describe("solicitar un equipo", () => {
     const [rechazada] = resultados.filter((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(rechazada?.reason as unknown).toMatchObject({ status: 409, message: "El equipo no está disponible" });
     expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+});
+
+describe("entregar un equipo", () => {
+  it("el equipo reservado pasa a prestado con la misma persona y devolución, y el préstamo del historial también", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Portátil 07");
+    await solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2099-11-20" }, "2026-12-13");
+
+    const equipo = await entregarEquipo(almacen, id);
+    expect(equipo).toEqual({ id, nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const [prestamo] = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+    expect(prestamo).toMatchObject({ equipoId: id, persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "prestado" });
+    expect(await almacen.obtener(ESTADOS, id)).toEqual({
+      equipoId: id,
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+      prestamoActivo: prestamo?.id,
+    });
+  });
+
+  it("un equipo disponible da 409 «El equipo no está reservado» y sigue disponible", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Proyector 01");
+    await expect(entregarEquipo(almacen, id)).rejects.toMatchObject({ status: 409, message: "El equipo no está reservado" });
+    expect(await almacen.obtener(ESTADOS, id)).toBeUndefined();
+  });
+
+  it("un equipo prestado da 409 «El equipo no está reservado»", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Monitor 02");
+    await almacen.guardar(ESTADOS, id, {
+      equipoId: id,
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+      prestamoActivo: "p-1",
+    } satisfies DocumentoEstado);
+    await expect(entregarEquipo(almacen, id)).rejects.toMatchObject({ status: 409, message: "El equipo no está reservado" });
+  });
+
+  it("un equipo que no existe da 404 «No existe el equipo»", async () => {
+    const almacen = almacenEnMemoria();
+    await expect(entregarEquipo(almacen, "no-existe")).rejects.toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+});
+
+describe("préstamos vencidos", () => {
+  const estado = (equipoId: string, tipo: DocumentoEstado["estado"], devolucion: string): DocumentoEstado => ({
+    equipoId,
+    estado: tipo,
+    persona: "ana.perez@empresa.com",
+    devolucion,
+    prestamoActivo: `p-${equipoId}`,
+  });
+
+  it("solo los prestados con devolución anterior a hoy, del más antiguo al más reciente", async () => {
+    const almacen = almacenEnMemoria();
+    const portatil = await crearEquipo(almacen, "Portátil 07");
+    const proyector = await crearEquipo(almacen, "Proyector 01");
+    const monitor = await crearEquipo(almacen, "Monitor 02");
+    const otro = await crearEquipo(almacen, "Portátil 08");
+    await almacen.guardar(ESTADOS, portatil.id, estado(portatil.id, "prestado", "2026-12-10"));
+    await almacen.guardar(ESTADOS, proyector.id, estado(proyector.id, "prestado", "2026-12-01"));
+    await almacen.guardar(ESTADOS, monitor.id, estado(monitor.id, "prestado", "2026-12-13"));
+    await almacen.guardar(ESTADOS, otro.id, estado(otro.id, "reservado", "2026-12-01"));
+
+    expect(await listarVencidos(almacen, "2026-12-13")).toEqual([
+      { id: proyector.id, nombre: "Proyector 01", persona: "ana.perez@empresa.com", devolucion: "2026-12-01" },
+      { id: portatil.id, nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2026-12-10" },
+    ]);
   });
 });
