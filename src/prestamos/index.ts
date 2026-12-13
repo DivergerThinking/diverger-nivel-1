@@ -10,8 +10,10 @@ import {
   hoyEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   solicitarEquipo,
+  type EntradaHistorial,
   type EquipoConEstado,
 } from "./prestamos.js";
 
@@ -82,6 +84,17 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   app.get("/api/prestamos/vencidos", async (request, reply) => {
     if (!esCuentaDeIt(request.persona?.email)) return reply.code(403).send({ error: SOLO_IT });
     return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid()));
+  });
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    if (!esCuentaDeIt(request.persona?.email)) return reply.code(403).send({ error: SOLO_IT });
+    let entradas: EntradaHistorial[];
+    try {
+      entradas = await obtenerHistorial(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(200).send(entradas);
   });
   return Promise.resolve();
 };

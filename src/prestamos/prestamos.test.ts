@@ -10,6 +10,7 @@ import {
   fechaDeSolicitud,
   hoyEnMadrid,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   PRESTAMOS,
   solicitarEquipo,
@@ -330,5 +331,52 @@ describe("préstamos vencidos", () => {
     await almacen.guardar(ESTADOS, portatil.id, estado(portatil.id, "reservado", "2026-12-01"));
 
     expect(await listarVencidos(almacen, "2026-12-13")).toEqual([]);
+  });
+});
+
+describe("historial de un equipo", () => {
+  const prestamo = (id: string, equipoId: string, persona: string, estado: DocumentoPrestamo["estado"], creado: string): DocumentoPrestamo => ({
+    id,
+    equipoId,
+    persona,
+    devolucion: "2099-11-20",
+    estado,
+    creado,
+  });
+
+  it("solo los préstamos del equipo, del más reciente al más antiguo, con la persona, la devolución y el estado", async () => {
+    const almacen = almacenEnMemoria();
+    const proyector = await crearEquipo(almacen, "Proyector 01");
+    const otro = await crearEquipo(almacen, "Portátil 07");
+    await almacen.guardar(PRESTAMOS, "p-1", prestamo("p-1", proyector.id, "ana.perez@empresa.com", "devuelto", "2020-11-01T10:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p-2", prestamo("p-2", proyector.id, "luis.gomez@empresa.com", "devuelto", "2020-11-20T10:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p-3", prestamo("p-3", otro.id, "ana.perez@empresa.com", "prestado", "2020-11-25T10:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p-4", prestamo("p-4", proyector.id, "ana.perez@empresa.com", "reservado", "2020-12-01T10:00:00.000Z"));
+
+    expect(await obtenerHistorial(almacen, proyector.id)).toEqual([
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "reservado" },
+      { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" },
+      { persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("el préstamo activo va primero aunque se creara en el mismo milisegundo que el devuelto", async () => {
+    const almacen = almacenEnMemoria();
+    const proyector = await crearEquipo(almacen, "Proyector 01");
+    await almacen.guardar(PRESTAMOS, "p-2", prestamo("p-2", proyector.id, "luis.gomez@empresa.com", "reservado", "2020-11-20T10:00:00.000Z"));
+    await almacen.guardar(PRESTAMOS, "p-1", prestamo("p-1", proyector.id, "ana.perez@empresa.com", "devuelto", "2020-11-20T10:00:00.000Z"));
+
+    expect((await obtenerHistorial(almacen, proyector.id)).map((entrada) => entrada.estado)).toEqual(["reservado", "devuelto"]);
+  });
+
+  it("un equipo sin préstamos tiene el historial vacío", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Monitor 02");
+    expect(await obtenerHistorial(almacen, id)).toEqual([]);
+  });
+
+  it("un equipo que no existe da 404 «No existe el equipo»", async () => {
+    const almacen = almacenEnMemoria();
+    await expect(obtenerHistorial(almacen, "no-existe")).rejects.toMatchObject({ status: 404, message: "No existe el equipo" });
   });
 });
