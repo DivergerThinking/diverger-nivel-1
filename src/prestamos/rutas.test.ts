@@ -19,6 +19,7 @@ interface DatosToken {
 // Los tokens de identidad de Google que conoce el doble de google-auth-library: como Google, rechaza los de otro cliente.
 const TOKENS: Record<string, DatosToken> = {
   "token-ana": { aud: CLIENTE, email: "ana.perez@empresa.com", email_verified: true, name: "Ana Pérez" },
+  "token-luis": { aud: CLIENTE, email: "luis.gomez@empresa.com", email_verified: true, name: "Luis Gómez" },
   "token-luis-sin-verificar": { aud: CLIENTE, email: "luis.gomez@empresa.com", email_verified: false },
   "token-ana-otro-cliente": { aud: "otro-cliente", email: "ana.perez@empresa.com", email_verified: true },
   "token-inventario": { aud: CLIENTE, email: "inventario@empresa.com", email_verified: true },
@@ -528,6 +529,55 @@ describe("GET /api/prestamos/vencidos", () => {
 
   it("sin sesión recibe 401", async () => {
     const respuesta = await vencidos(null);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+function historial(id: string, token: string | null = "token-inventario") {
+  return app.inject({ method: "GET", url: `/api/equipos/${id}/historial`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+}
+
+describe("GET /api/equipos/{id}/historial (HU-SEG-02)", () => {
+  it("IT recibe 200 con primero el préstamo reservado de luis.gomez@empresa.com y después el devuelto de ana.perez@empresa.com", async () => {
+    const id = await darDeAlta("Proyector 01");
+    expect((await prestar(id, { persona: "ana.perez@empresa.com", devolucion: "2026-12-01" })).statusCode).toBe(201);
+    expect((await devolver(id)).statusCode).toBe(200);
+    expect((await solicitar(id, { devolucion: "2099-11-20" }, "token-luis")).statusCode).toBe(201);
+
+    const respuesta = await historial(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20", estado: "reservado" },
+      { persona: "ana.perez@empresa.com", devolucion: "2026-12-01", estado: "devuelto" },
+    ]);
+  });
+
+  it("un equipo sin préstamos recibe 200 con la lista vacía", async () => {
+    const id = await darDeAlta("Monitor 02");
+    const respuesta = await historial(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("un equipo que no existe recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await historial("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("una cuenta que no es de IT recibe 403 y no ve quién tuvo el equipo", async () => {
+    const id = await darDeAlta("Proyector 01");
+    await prestar(id, { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await historial(id, "token-ana");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(respuesta.body).not.toContain("luis.gomez@empresa.com");
+  });
+
+  it("sin sesión recibe 401", async () => {
+    const id = await darDeAlta("Proyector 01");
+    const respuesta = await historial(id, null);
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });

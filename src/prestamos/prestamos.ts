@@ -6,6 +6,7 @@ import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+export type EntradaHistorial = components["schemas"]["EntradaHistorial"];
 type Solicitud = components["schemas"]["Solicitud"];
 type PrestamoMostrador = components["schemas"]["PrestamoMostrador"];
 
@@ -201,6 +202,21 @@ export async function devolverEquipo(almacen: Almacen, equipoId: string): Promis
     if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies DocumentoPrestamo);
   });
   return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
+}
+
+/**
+ * Los préstamos de un equipo, del más reciente al más antiguo, con la persona, la devolución y el estado. El préstamo
+ * activo (reservado o prestado) va siempre primero: es el último, aunque dos préstamos se creen en el mismo milisegundo.
+ */
+export async function obtenerHistorial(almacen: Almacen, equipoId: string): Promise<EntradaHistorial[]> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamos = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+  const activo = (prestamo: DocumentoPrestamo) => (prestamo.estado === "devuelto" ? 0 : 1);
+  return prestamos
+    .filter((prestamo) => prestamo.equipoId === equipo.id)
+    .sort((a, b) => activo(b) - activo(a) || b.creado.localeCompare(a.creado))
+    .map(({ persona, devolucion, estado }): EntradaHistorial => ({ persona, devolucion, estado }));
 }
 
 /** Los equipos prestados con devolución anterior a hoy, del más antiguo al más reciente. */
