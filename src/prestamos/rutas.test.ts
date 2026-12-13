@@ -168,3 +168,88 @@ describe("GET /api/equipos con el estado de cada equipo (HU-INV-02)", () => {
     expect(respuesta.json()).toEqual([]);
   });
 });
+
+function solicitar(id: string, payload: object, token: string | null = "token-ana") {
+  return app.inject({
+    method: "POST",
+    url: `/api/equipos/${id}/solicitud`,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    payload,
+  });
+}
+
+describe("POST /api/equipos/{id}/solicitud (HU-PRE-01)", () => {
+  it("una empleada pide un equipo disponible y recibe 201 con el equipo reservado a su nombre", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar(id, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+
+    const lista = await consultar("token-ana");
+    expect(lista.json()).toEqual([{ id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }]);
+  });
+
+  it("con una fecha de devolución pasada recibe 400 y el equipo sigue disponible", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar(id, { devolucion: "2020-11-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+    expect((await consultar("token-ana")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("con una fecha que no existe recibe 400 «La fecha de devolución no es válida»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar(id, { devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("con el cuerpo {} recibe 400 «Falta la fecha de devolución»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar(id, {});
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+  });
+
+  it("un equipo prestado a otra persona recibe 409 «El equipo no está disponible»", async () => {
+    const id = await darDeAlta("Monitor 02");
+    await almacen.guardar(ESTADOS, id, {
+      equipoId: id,
+      estado: "prestado",
+      persona: "luis.gomez@empresa.com",
+      devolucion: "2099-11-20",
+      prestamoActivo: "p-1",
+    } satisfies DocumentoEstado);
+    const respuesta = await solicitar(id, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("un equipo ya reservado no se puede volver a pedir", async () => {
+    const id = await darDeAlta("Portátil 07");
+    expect((await solicitar(id, { devolucion: "2099-11-20" })).statusCode).toBe(201);
+    const respuesta = await solicitar(id, { devolucion: "2099-11-21" }, "token-inventario");
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("un equipo que no existe recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await solicitar("no-existe", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("sin sesión recibe 401 y no reserva nada", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuesta = await solicitar(id, { devolucion: "2099-11-20" }, null);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(await almacen.obtener(ESTADOS, id)).toBeUndefined();
+  });
+
+  it("de dos solicitudes a la vez sobre el mismo equipo una recibe 201 y la otra 409", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuestas = await Promise.all([solicitar(id, { devolucion: "2099-11-20" }), solicitar(id, { devolucion: "2099-11-20" }, "token-inventario")]);
+    expect(respuestas.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+  });
+});

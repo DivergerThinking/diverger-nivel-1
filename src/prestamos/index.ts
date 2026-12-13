@@ -2,7 +2,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { listarEquiposConEstado } from "./prestamos.js";
+import { ErrorDePrestamos, hoyEnMadrid, listarEquiposConEstado, solicitarEquipo, type EquipoConEstado } from "./prestamos.js";
 
 const SIN_SESION = "Inicia sesión con Google.";
 
@@ -22,5 +22,17 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     void reply.code(401).send({ error: SIN_SESION });
   });
   app.get("/api/equipos", () => listarEquiposConEstado(almacen));
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    const persona = request.persona?.email;
+    if (!persona) return reply.code(401).send({ error: SIN_SESION });
+    let equipo: EquipoConEstado;
+    try {
+      equipo = await solicitarEquipo(almacen, request.params.id, persona, request.body, hoyEnMadrid());
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(201).send(equipo);
+  });
   return Promise.resolve();
 };

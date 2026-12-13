@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Equipos } from "./Equipos.js";
 import { pantallas } from "./index.js";
@@ -72,6 +72,101 @@ describe("pantalla Equipos", () => {
     simular(respuesta({ error: "Inicia sesión con Google." }, 401));
     render(<Equipos sesion={SESION} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+  });
+});
+
+/** La API simulada: GET /api/equipos responde `lista` y POST /api/equipos/{id}/solicitud responde `solicitud`. */
+function simularConSolicitud(lista: Response, solicitud: Response) {
+  const fetch = vi.fn((ruta: string, opciones: { method: string }) =>
+    Promise.resolve(opciones.method === "POST" && ruta.endsWith("/solicitud") ? solicitud : lista),
+  );
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+async function pedir(devolucion: string) {
+  const formulario = await screen.findByRole("form", { name: "Pedir un equipo" });
+  fireEvent.change(within(formulario).getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+  fireEvent.submit(formulario);
+}
+
+describe("pedir un equipo desde la pantalla Equipos (HU-PRE-01)", () => {
+  const LISTA = [
+    { id: "mo-02", nombre: "Monitor 02", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    { id: "pc-07", nombre: "Portátil 07", estado: "disponible" },
+  ];
+
+  it("pide el equipo disponible con la fecha y el token de la sesión, y lo enseña reservado a su nombre", async () => {
+    const fetch = simularConSolicitud(
+      respuesta(LISTA),
+      respuesta({ id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, 201),
+    );
+    render(<Equipos sesion={SESION} />);
+    await pedir("2099-11-20");
+    expect((await screen.findByRole("status")).textContent).toContain("Portátil 07");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pc-07/solicitud", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-ana", "content-type": "application/json" },
+      body: JSON.stringify({ devolucion: "2099-11-20" }),
+    });
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    const fila = (await within(tabla).findByText("ana.perez@empresa.com")).closest<HTMLElement>('[role="row"]');
+    if (!fila) throw new Error("Falta la fila del equipo reservado");
+    expect(within(fila).getByText("Portátil 07")).toBeTruthy();
+    expect(within(fila).getByText("reservado")).toBeTruthy();
+  });
+
+  it("solo deja elegir los equipos disponibles", async () => {
+    simularConSolicitud(respuesta(LISTA), respuesta({}, 500));
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    const selector = document.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("pc-07");
+    expect([...(selector?.options ?? [])].map((opcion) => opcion.value).filter(Boolean)).toEqual(["pc-07"]);
+  });
+
+  it("pide el equipo que elige la persona", async () => {
+    const fetch = simularConSolicitud(
+      respuesta([...LISTA, { id: "pr-01", nombre: "Proyector 01", estado: "disponible" }]),
+      respuesta({ id: "pr-01", nombre: "Proyector 01", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }, 201),
+    );
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    const selector = document.querySelector<HTMLSelectElement>('select[name="id"]');
+    if (!selector) throw new Error("Falta el selector del equipo");
+    fireEvent.change(selector, { target: { value: "pr-01" } });
+    await pedir("2099-11-20");
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pr-01/solicitud", expect.objectContaining({ method: "POST" }));
+  });
+
+  it.each([
+    [400, "Falta la fecha de devolución", ""],
+    [400, "La fecha de devolución no es válida", "2099-11-20"],
+    [400, "La fecha de devolución ya ha pasado", "2020-11-20"],
+    [404, "No existe el equipo", "2099-11-20"],
+    [409, "El equipo no está disponible", "2099-11-20"],
+  ])("enseña tal cual el %i «%s» de la API", async (status, mensaje, devolucion) => {
+    simularConSolicitud(respuesta(LISTA), respuesta({ error: mensaje }, status));
+    render(<Equipos sesion={SESION} />);
+    await pedir(devolucion);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+
+  it("lleva las marcas del contrato de pantallas", async () => {
+    simularConSolicitud(respuesta(LISTA), respuesta({}, 500));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await screen.findByRole("form", { name: "Pedir un equipo" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.solicitarEquipo");
+    expect(within(formulario).getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+    expect(formulario.querySelector('select[name="id"]')).not.toBeNull();
+  });
+
+  it("sin equipos disponibles no enseña el formulario y lo dice", async () => {
+    simularConSolicitud(respuesta([LISTA[0]]), respuesta({}, 500));
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("Ahora no hay ningún equipo disponible.")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Pedir un equipo" })).toBeNull();
   });
 });
 
