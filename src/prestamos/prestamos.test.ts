@@ -321,4 +321,14 @@ describe("préstamos vencidos", () => {
       { id: portatil.id, nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2026-12-10" },
     ]);
   });
+
+  it("un prestado hasta hoy y un reservado ya pasado no están vencidos: lista vacía", async () => {
+    const almacen = almacenEnMemoria();
+    const monitor = await crearEquipo(almacen, "Monitor 02");
+    const portatil = await crearEquipo(almacen, "Portátil 08");
+    await almacen.guardar(ESTADOS, monitor.id, estado(monitor.id, "prestado", "2026-12-13"));
+    await almacen.guardar(ESTADOS, portatil.id, estado(portatil.id, "reservado", "2026-12-01"));
+
+    expect(await listarVencidos(almacen, "2026-12-13")).toEqual([]);
+  });
 });
