@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, Boton, EtiquetaEstado, Formulario, ListaVacia, Selector, Tabla } from "../kit/index.js";
+import { Aviso, Boton, Campo, EtiquetaEstado, Formulario, ListaVacia, Selector, Tabla } from "../kit/index.js";
 
 /** Un equipo con su estado, como lo devuelve GET /api/equipos (Equipo del contrato de préstamos). */
 interface Equipo {
@@ -27,7 +27,8 @@ function mensajeDe(motivo: unknown): string {
  * Mostrador de IT (spec/contextos/prestamos/pantallas.md, prestamos-mostrador), solo para IT: la lista de GET /api/equipos
  * con el nombre, el estado, la persona y la devolución de cada equipo, y los préstamos vencidos de
  * GET /api/prestamos/vencidos. IT elige un equipo reservado y lo entrega con
- * POST /api/equipos/{id}/entrega (HU-PRE-02). Si la API falla, enseña su mensaje tal cual.
+ * POST /api/equipos/{id}/entrega (HU-PRE-02), o elige uno disponible y lo presta escribiendo la persona y la fecha de
+ * devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03). Si la API falla, enseña su mensaje tal cual.
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -38,6 +39,12 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [entregado, setEntregado] = useState<Equipo | null>(null);
   const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
   const [errorVencidos, setErrorVencidos] = useState<string | null>(null);
+  const [elegidoPrestamo, setElegidoPrestamo] = useState<string | null>(null);
+  const [persona, setPersona] = useState("");
+  const [devolucion, setDevolucion] = useState("");
+  const [prestando, setPrestando] = useState(false);
+  const [errorPrestamo, setErrorPrestamo] = useState<string | null>(null);
+  const [prestado, setPrestado] = useState<Equipo | null>(null);
 
   useEffect(() => {
     api<Equipo[]>(sesion, "/api/equipos")
@@ -71,6 +78,34 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       })
       .finally(() => {
         setEnviando(false);
+      });
+  }
+
+  const disponibles = (equipos ?? []).filter((equipo) => equipo.estado === "disponible");
+  // Sin elegir nada, o si el elegido ya no está disponible, va el primero disponible.
+  const idPrestamo = disponibles.some((equipo) => equipo.id === elegidoPrestamo) ? elegidoPrestamo : (disponibles[0]?.id ?? null);
+
+  function prestar() {
+    if (!idPrestamo) return;
+    setPrestando(true);
+    setErrorPrestamo(null);
+    setPrestado(null);
+    void api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(idPrestamo)}/prestamo`, { metodo: "POST", cuerpo: { persona, devolucion } })
+      .then((equipo) => {
+        setPrestado(equipo);
+        setPersona("");
+        setDevolucion("");
+        setEquipos((anteriores) => (anteriores ?? []).map((otro) => (otro.id === equipo.id ? equipo : otro)));
+        // Un préstamo apuntado con retraso puede estar ya vencido.
+        return api<Vencido[]>(sesion, "/api/prestamos/vencidos").then(setVencidos, (motivo: unknown) => {
+          setErrorVencidos(mensajeDe(motivo));
+        });
+      })
+      .catch((motivo: unknown) => {
+        setErrorPrestamo(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setPrestando(false);
       });
   }
 
@@ -122,6 +157,33 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       {errorEntrega && <Aviso tipo="error">{errorEntrega}</Aviso>}
       {entregado && (
         <Aviso tipo="exito">{`«${entregado.nombre}» queda prestado a ${entregado.persona ?? ""} hasta el ${entregado.devolucion ?? ""}.`}</Aviso>
+      )}
+      {equipos && equipos.length > 0 && (
+        <>
+          <h3>Prestar un equipo disponible</h3>
+          {disponibles.length > 0 ? (
+            <Formulario etiqueta="Prestar un equipo" operacion="prestamos.prestarEquipo" alEnviar={prestar}>
+              <Selector
+                etiqueta="Equipo disponible"
+                nombre="id"
+                opciones={disponibles.map((equipo) => ({ id: equipo.id, texto: equipo.nombre }))}
+                valor={idPrestamo}
+                alCambiar={setElegidoPrestamo}
+              />
+              <Campo etiqueta="Persona" nombre="persona" tipo="email" valor={persona} alCambiar={setPersona} />
+              <Campo etiqueta="Fecha de devolución" nombre="devolucion" tipo="date" valor={devolucion} alCambiar={setDevolucion} />
+              <Boton variante="primario" enviar desactivado={prestando}>
+                Prestar
+              </Boton>
+            </Formulario>
+          ) : (
+            <ListaVacia mensaje="Ahora no hay ningún equipo disponible para prestar." />
+          )}
+        </>
+      )}
+      {errorPrestamo && <Aviso tipo="error">{errorPrestamo}</Aviso>}
+      {prestado && (
+        <Aviso tipo="exito">{`«${prestado.nombre}» queda prestado a ${prestado.persona ?? ""} hasta el ${prestado.devolucion ?? ""}.`}</Aviso>
       )}
       <h3>Préstamos vencidos</h3>
       {errorVencidos && <Aviso tipo="error">{errorVencidos}</Aviso>}

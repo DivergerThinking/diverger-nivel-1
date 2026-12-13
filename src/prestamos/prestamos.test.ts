@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import { crearEquipo } from "../equipos/equipos.js";
 import {
+  datosDePrestamo,
   entregarEquipo,
   ESTADOS,
   esFechaReal,
   fechaDeSolicitud,
   hoyEnMadrid,
   listarVencidos,
+  prestarEquipo,
   PRESTAMOS,
   solicitarEquipo,
   type DocumentoEstado,
@@ -150,6 +152,103 @@ describe("entregar un equipo", () => {
   it("un equipo que no existe da 404 «No existe el equipo»", async () => {
     const almacen = almacenEnMemoria();
     await expect(entregarEquipo(almacen, "no-existe")).rejects.toMatchObject({ status: 404, message: "No existe el equipo" });
+  });
+});
+
+describe("datos de un préstamo en el mostrador", () => {
+  it("devuelve la persona y la fecha, también si la fecha ya ha pasado", () => {
+    expect(datosDePrestamo({ persona: "ana.perez@empresa.com", devolucion: "2099-11-20" })).toEqual({ persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    expect(datosDePrestamo({ persona: " ana.perez@empresa.com ", devolucion: "2020-12-01" })).toEqual({ persona: "ana.perez@empresa.com", devolucion: "2020-12-01" });
+  });
+
+  it("sin la persona o sin la fecha dice que faltan", () => {
+    for (const cuerpo of [
+      { devolucion: "2099-11-20" },
+      { persona: "", devolucion: "2099-11-20" },
+      { persona: "   ", devolucion: "2099-11-20" },
+      { persona: "ana.perez@empresa.com" },
+      { persona: "ana.perez@empresa.com", devolucion: "" },
+      {},
+      null,
+      undefined,
+    ]) {
+      expect(() => datosDePrestamo(cuerpo), JSON.stringify(cuerpo)).toThrow("Faltan la persona o la fecha de devolución");
+    }
+  });
+
+  it("una fecha que no existe no es válida", () => {
+    expect(() => datosDePrestamo({ persona: "ana.perez@empresa.com", devolucion: "2026-02-30" })).toThrow("La fecha de devolución no es válida");
+    expect(() => datosDePrestamo({ persona: "ana.perez@empresa.com", devolucion: 20991120 })).toThrow("La fecha de devolución no es válida");
+  });
+});
+
+describe("prestar un equipo en el mostrador", () => {
+  it("deja el equipo disponible prestado a la persona y apunta el préstamo para el historial", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Proyector 01");
+    const equipo = await prestarEquipo(almacen, id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    expect(equipo).toEqual({ id, nombre: "Proyector 01", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const [prestamo] = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+    expect(prestamo).toMatchObject({ equipoId: id, persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "prestado" });
+    expect(await almacen.obtener(ESTADOS, id)).toEqual({
+      equipoId: id,
+      estado: "prestado",
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+      prestamoActivo: prestamo?.id,
+    });
+  });
+
+  it("con una fecha pasada lo presta igual y ya aparece entre los vencidos", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Proyector 01");
+    const equipo = await prestarEquipo(almacen, id, { persona: "ana.perez@empresa.com", devolucion: "2020-12-01" });
+    expect(equipo).toMatchObject({ estado: "prestado", devolucion: "2020-12-01" });
+    expect(await listarVencidos(almacen, "2020-12-13")).toEqual([{ id, nombre: "Proyector 01", persona: "ana.perez@empresa.com", devolucion: "2020-12-01" }]);
+  });
+
+  it("sin persona da 400 y no presta nada", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Proyector 01");
+    await expect(prestarEquipo(almacen, id, { devolucion: "2099-11-20" })).rejects.toMatchObject({
+      status: 400,
+      message: "Faltan la persona o la fecha de devolución",
+    });
+    expect(await almacen.obtener(ESTADOS, id)).toBeUndefined();
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+  });
+
+  it("un equipo reservado da 409 «El equipo no está disponible» y sigue reservado a la misma persona", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Portátil 07");
+    await solicitarEquipo(almacen, id, "luis.gomez@empresa.com", { devolucion: "2099-11-20" }, "2026-12-13");
+    await expect(prestarEquipo(almacen, id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" })).rejects.toMatchObject({
+      status: 409,
+      message: "El equipo no está disponible",
+    });
+    expect(await almacen.obtener(ESTADOS, id)).toMatchObject({ estado: "reservado", persona: "luis.gomez@empresa.com" });
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+
+  it("un equipo que no existe da 404 «No existe el equipo»", async () => {
+    const almacen = almacenEnMemoria();
+    await expect(prestarEquipo(almacen, "no-existe", { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" })).rejects.toMatchObject({
+      status: 404,
+      message: "No existe el equipo",
+    });
+  });
+
+  it("de una solicitud y un préstamo a la vez sobre el mismo equipo solo sale bien uno", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Portátil 07");
+    const resultados = await Promise.allSettled([
+      solicitarEquipo(almacen, id, "ana.perez@empresa.com", { devolucion: "2099-11-20" }, "2026-12-13"),
+      prestarEquipo(almacen, id, { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }),
+    ]);
+    expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const [rechazada] = resultados.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(rechazada?.reason as unknown).toMatchObject({ status: 409, message: "El equipo no está disponible" });
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
   });
 });
 
