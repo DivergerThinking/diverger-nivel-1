@@ -254,6 +254,41 @@ describe("POST /api/equipos/{id}/solicitud (HU-PRE-01)", () => {
   });
 });
 
+describe("peticiones simultáneas sobre el mismo equipo (HU-PRE-05)", () => {
+  it("de dos solicitudes a la vez una recibe 201 con el equipo reservado a su nombre y la otra 409 «El equipo no está disponible»", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const respuestas = await Promise.all([solicitar(id, { devolucion: "2099-11-20" }), solicitar(id, { devolucion: "2099-11-20" }, "token-inventario")]);
+    const ganadora = respuestas.find((r) => r.statusCode === 201);
+    const perdedora = respuestas.find((r) => r.statusCode === 409);
+    expect(ganadora).toBeDefined();
+    expect(perdedora?.json()).toEqual({ error: "El equipo no está disponible" });
+    const reservado = ganadora?.json<{ persona: string }>();
+    expect(reservado).toMatchObject({ id, nombre: "Portátil 07", estado: "reservado", devolucion: "2099-11-20" });
+    expect(["ana.perez@empresa.com", "inventario@empresa.com"]).toContain(reservado?.persona);
+    expect((await consultar("token-ana")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "reservado", persona: reservado?.persona, devolucion: "2099-11-20" }]);
+  });
+
+  it("de una solicitud y un préstamo en el mostrador a la vez uno recibe 201, el otro 409 y el equipo queda a nombre de una sola persona", async () => {
+    const id = await darDeAlta("Portátil 07");
+    const [solicitud, prestamo] = await Promise.all([
+      solicitar(id, { devolucion: "2099-11-20" }),
+      app.inject({
+        method: "POST",
+        url: `/api/equipos/${id}/prestamo`,
+        headers: { authorization: "Bearer token-inventario" },
+        payload: { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+      }),
+    ]);
+    expect([solicitud.statusCode, prestamo.statusCode].sort()).toEqual([201, 409]);
+    const perdedora = solicitud.statusCode === 409 ? solicitud : prestamo;
+    expect(perdedora.json()).toEqual({ error: "El equipo no está disponible" });
+    const ganadora = (solicitud.statusCode === 201 ? solicitud : prestamo).json<{ persona: string; estado: string }>();
+    const lista = (await consultar("token-ana")).json<{ persona: string; estado: string }[]>();
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).toMatchObject({ id, persona: ganadora.persona, estado: ganadora.estado });
+  });
+});
+
 function entregar(id: string, token: string | null = "token-inventario") {
   return app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: token ? { authorization: `Bearer ${token}` } : {} });
 }

@@ -170,6 +170,41 @@ describe("pedir un equipo desde la pantalla Equipos (HU-PRE-01)", () => {
   });
 });
 
+describe("pedir un equipo que otra persona se lleva a la vez (HU-PRE-05)", () => {
+  it("enseña «El equipo no está disponible» y vuelve a cargar la lista con el equipo a nombre de la otra persona", async () => {
+    const listas = [
+      respuesta([{ id: "pc-07", nombre: "Portátil 07", estado: "disponible" }]),
+      respuesta([{ id: "pc-07", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }]),
+    ];
+    const fetch = vi.fn((ruta: string, opciones: { method: string }) =>
+      Promise.resolve(
+        opciones.method === "POST" && ruta.endsWith("/solicitud")
+          ? respuesta({ error: "El equipo no está disponible" }, 409)
+          : (listas.shift() ?? respuesta([])),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={SESION} />);
+    await pedir("2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está disponible");
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    const fila = (await within(tabla).findByText("luis.gomez@empresa.com")).closest<HTMLElement>('[role="row"]');
+    if (!fila) throw new Error("Falta la fila del equipo reservado");
+    expect(within(fila).getByText("reservado")).toBeTruthy();
+    expect(await screen.findByText("Ahora no hay ningún equipo disponible.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/pc-07/solicitud", expect.objectContaining({ method: "POST" }));
+    expect(fetch.mock.calls.filter(([ruta]) => ruta === "/api/equipos")).toHaveLength(2);
+  });
+
+  it("con otro error de la API no vuelve a pedir la lista", async () => {
+    const fetch = simularConSolicitud(respuesta([{ id: "pc-07", nombre: "Portátil 07", estado: "disponible" }]), respuesta({ error: "No existe el equipo" }, 404));
+    render(<Equipos sesion={SESION} />);
+    await pedir("2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+    expect(fetch.mock.calls.filter(([ruta]) => ruta === "/api/equipos")).toHaveLength(1);
+  });
+});
+
 describe("pantallas del contexto prestamos", () => {
   it("la de equipos la ve cualquiera con la sesión iniciada", () => {
     const equipos = pantallas.find((pantalla) => pantalla.id === "prestamos-equipos");

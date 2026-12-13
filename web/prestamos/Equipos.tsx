@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Sesion } from "../pantallas.js";
+import { api, ErrorDeLaApi, type Sesion } from "../pantallas.js";
 import { Aviso, Boton, Campo, EtiquetaEstado, Formulario, ListaVacia, Selector, Tabla } from "../kit/index.js";
 
 /** Un equipo con su estado, como lo devuelve GET /api/equipos (Equipo del contrato de préstamos). */
@@ -19,7 +19,8 @@ function mensajeDe(motivo: unknown): string {
  * Equipos (spec/contextos/prestamos/pantallas.md, prestamos-equipos), para cualquiera con la sesión iniciada: la lista de
  * GET /api/equipos con el nombre y el estado de cada equipo y, si está reservado o prestado, la persona y la devolución.
  * En un equipo disponible, la persona escribe la fecha de devolución y lo pide con POST /api/equipos/{id}/solicitud
- * (HU-PRE-01). Si la API falla, enseña su mensaje tal cual.
+ * (HU-PRE-01). Si la API falla, enseña su mensaje tal cual; si otra persona se lo ha llevado a la vez (409), vuelve a
+ * cargar la lista para enseñarlo a su nombre (HU-PRE-05).
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -55,6 +56,13 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
       })
       .catch((motivo: unknown) => {
         setErrorSolicitud(mensajeDe(motivo));
+        // 409: otra persona se ha llevado el equipo antes (HU-PRE-05). Se vuelve a pedir la lista para que lo vea a su
+        // nombre y no lo pueda volver a elegir.
+        if (motivo instanceof ErrorDeLaApi && motivo.status === 409) {
+          api<Equipo[]>(sesion, "/api/equipos")
+            .then(setEquipos)
+            .catch(() => undefined);
+        }
       })
       .finally(() => {
         setEnviando(false);
