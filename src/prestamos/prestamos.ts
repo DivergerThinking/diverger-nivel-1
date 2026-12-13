@@ -7,6 +7,7 @@ import type { components } from "./api.gen.js";
 export type EquipoConEstado = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
 type Solicitud = components["schemas"]["Solicitud"];
+type PrestamoMostrador = components["schemas"]["PrestamoMostrador"];
 
 /** Un error de una operación del contexto, con el código y el mensaje exacto de la API fijada. */
 export class ErrorDePrestamos extends Error {
@@ -25,6 +26,7 @@ export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
 /** Un préstamo, desde la solicitud o el préstamo en el mostrador, para el historial del equipo. */
 export interface DocumentoPrestamo {
@@ -136,6 +138,51 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     return nuevo;
   });
   return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: entregado.persona, devolucion: entregado.devolucion };
+}
+
+/**
+ * La persona y la fecha de devolución de un préstamo en el mostrador: las dos tienen que estar y la fecha existir. A
+ * diferencia de la solicitud, la fecha puede ser anterior a hoy, porque IT puede apuntar un préstamo con retraso.
+ */
+export function datosDePrestamo(cuerpo: unknown): { persona: string; devolucion: string } {
+  const datos = cuerpo !== null && typeof cuerpo === "object" ? (cuerpo as Partial<Record<keyof PrestamoMostrador, unknown>>) : {};
+  const persona = typeof datos.persona === "string" ? datos.persona.trim() : "";
+  const { devolucion } = datos;
+  if (persona === "" || devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_FECHA);
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) throw new ErrorDePrestamos(400, FECHA_NO_VALIDA);
+  return { persona, devolucion };
+}
+
+/**
+ * IT presta en el mostrador un equipo disponible: pasa directamente a prestado a nombre de la persona, y el préstamo queda
+ * en el historial. Lee y escribe el estado del equipo y el préstamo en la misma transacción, así que un equipo no se presta
+ * ni se reserva dos veces a la vez (ADR 0003).
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: unknown): Promise<EquipoConEstado> {
+  const { persona, devolucion } = datosDePrestamo(cuerpo);
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamo: DocumentoPrestamo = {
+    id: randomUUID(),
+    equipoId: equipo.id,
+    persona,
+    devolucion,
+    estado: "prestado",
+    creado: new Date().toISOString(),
+  };
+  await almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (actual) throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    tx.guardar(ESTADOS, equipo.id, {
+      equipoId: equipo.id,
+      estado: "prestado",
+      persona,
+      devolucion,
+      prestamoActivo: prestamo.id,
+    } satisfies DocumentoEstado);
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+  });
+  return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
 }
 
 /** Los equipos prestados con devolución anterior a hoy, del más antiguo al más reciente. */
