@@ -27,6 +27,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un préstamo, desde la solicitud o el préstamo en el mostrador, para el historial del equipo. */
 export interface DocumentoPrestamo {
@@ -183,6 +184,23 @@ export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: 
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
   });
   return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+}
+
+/**
+ * IT apunta la devolución de un equipo prestado: vuelve a estar disponible, sin persona ni devolución, y el préstamo queda
+ * como devuelto en el historial. Lee y escribe el estado y el préstamo en la misma transacción (ADR 0003).
+ */
+export async function devolverEquipo(almacen: Almacen, equipoId: string): Promise<EquipoConEstado> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  await almacen.transaccion(async (tx) => {
+    const actual = await tx.obtener<DocumentoEstado>(ESTADOS, equipo.id);
+    if (actual?.estado !== "prestado") throw new ErrorDePrestamos(409, NO_PRESTADO);
+    const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, actual.prestamoActivo);
+    tx.borrar(ESTADOS, equipo.id);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies DocumentoPrestamo);
+  });
+  return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
 }
 
 /** Los equipos prestados con devolución anterior a hoy, del más antiguo al más reciente. */

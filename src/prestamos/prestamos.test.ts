@@ -3,6 +3,7 @@ import { almacenEnMemoria } from "../../lib/datos.js";
 import { crearEquipo } from "../equipos/equipos.js";
 import {
   datosDePrestamo,
+  devolverEquipo,
   entregarEquipo,
   ESTADOS,
   esFechaReal,
@@ -249,6 +250,49 @@ describe("prestar un equipo en el mostrador", () => {
     const [rechazada] = resultados.filter((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(rechazada?.reason as unknown).toMatchObject({ status: 409, message: "El equipo no está disponible" });
     expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+});
+
+describe("devolver un equipo", () => {
+  it("el equipo prestado vuelve a disponible sin persona ni devolución, y el préstamo del historial queda devuelto", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Proyector 01");
+    await prestarEquipo(almacen, id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+
+    const equipo = await devolverEquipo(almacen, id);
+    expect(equipo).toEqual({ id, nombre: "Proyector 01", estado: "disponible" });
+    expect(await almacen.obtener(ESTADOS, id)).toBeUndefined();
+    const [prestamo] = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+    expect(prestamo).toMatchObject({ equipoId: id, persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" });
+  });
+
+  it("un equipo devuelto se puede volver a prestar", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Proyector 01");
+    await prestarEquipo(almacen, id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    await devolverEquipo(almacen, id);
+    const equipo = await prestarEquipo(almacen, id, { persona: "luis.gomez@empresa.com", devolucion: "2099-11-21" });
+    expect(equipo.estado).toBe("prestado");
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(2);
+  });
+
+  it("un equipo reservado da 409 «El equipo no está prestado» y sigue reservado", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Portátil 07");
+    await solicitarEquipo(almacen, id, "luis.gomez@empresa.com", { devolucion: "2099-11-20" }, "2026-12-13");
+    await expect(devolverEquipo(almacen, id)).rejects.toMatchObject({ status: 409, message: "El equipo no está prestado" });
+    expect(await almacen.obtener(ESTADOS, id)).toMatchObject({ estado: "reservado", persona: "luis.gomez@empresa.com" });
+  });
+
+  it("un equipo disponible da 409 «El equipo no está prestado»", async () => {
+    const almacen = almacenEnMemoria();
+    const { id } = await crearEquipo(almacen, "Monitor 02");
+    await expect(devolverEquipo(almacen, id)).rejects.toMatchObject({ status: 409, message: "El equipo no está prestado" });
+  });
+
+  it("un equipo que no existe da 404 «No existe el equipo»", async () => {
+    const almacen = almacenEnMemoria();
+    await expect(devolverEquipo(almacen, "no-existe")).rejects.toMatchObject({ status: 404, message: "No existe el equipo" });
   });
 });
 

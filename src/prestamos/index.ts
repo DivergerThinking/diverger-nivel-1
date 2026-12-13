@@ -4,6 +4,7 @@ import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esCuentaDeIt, SOLO_IT } from "../equipos/index.js";
 import {
+  devolverEquipo,
   entregarEquipo,
   ErrorDePrestamos,
   hoyEnMadrid,
@@ -66,6 +67,17 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       throw error;
     }
     return reply.code(201).send(equipo);
+  });
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    if (!esCuentaDeIt(request.persona?.email)) return reply.code(403).send({ error: SOLO_IT });
+    let equipo: EquipoConEstado;
+    try {
+      equipo = await devolverEquipo(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(200).send(equipo);
   });
   app.get("/api/prestamos/vencidos", async (request, reply) => {
     if (!esCuentaDeIt(request.persona?.email)) return reply.code(403).send({ error: SOLO_IT });
