@@ -396,6 +396,67 @@ describe("POST /api/equipos/{id}/prestamo (HU-PRE-03)", () => {
   });
 });
 
+function devolver(id: string, token: string | null = "token-inventario") {
+  return app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+}
+
+describe("POST /api/equipos/{id}/devolucion (HU-PRE-04)", () => {
+  it("un técnico de IT apunta la devolución de un equipo prestado y recibe 200 con el equipo disponible, sin persona ni devolución", async () => {
+    const id = await darDeAlta("Proyector 01");
+    expect((await prestar(id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" })).statusCode).toBe(201);
+
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(200);
+    const equipo = respuesta.json<Record<string, unknown>>();
+    expect(equipo).toEqual({ id, nombre: "Proyector 01", estado: "disponible" });
+    expect(equipo).not.toHaveProperty("persona");
+    expect(equipo).not.toHaveProperty("devolucion");
+    expect((await consultar("token-ana")).json()).toEqual([{ id, nombre: "Proyector 01", estado: "disponible" }]);
+  });
+
+  it("un equipo devuelto con la devolución pasada ya no aparece entre los vencidos", async () => {
+    const id = await darDeAlta("Proyector 01");
+    await prestar(id, { persona: "ana.perez@empresa.com", devolucion: "2020-12-01" });
+    expect((await devolver(id)).statusCode).toBe(200);
+    expect((await vencidos()).json()).toEqual([]);
+  });
+
+  it("un equipo reservado recibe 409 «El equipo no está prestado» y sigue reservado", async () => {
+    const id = await darDeAlta("Portátil 07");
+    expect((await solicitar(id, { devolucion: "2099-11-20" })).statusCode).toBe(201);
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect((await consultar("token-ana")).json()).toEqual([
+      { id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("un equipo que no existe recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await devolver("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("una cuenta que no es de IT recibe 403 y el equipo sigue prestado", async () => {
+    const id = await darDeAlta("Proyector 01");
+    await prestar(id, { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await devolver(id, "token-ana");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await consultar("token-ana")).json()).toEqual([
+      { id, nombre: "Proyector 01", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("sin sesión recibe 401", async () => {
+    const id = await darDeAlta("Proyector 01");
+    const respuesta = await devolver(id, null);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 function vencidos(token: string | null = "token-inventario") {
   return app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: token ? { authorization: `Bearer ${token}` } : {} });
 }

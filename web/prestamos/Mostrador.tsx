@@ -28,7 +28,8 @@ function mensajeDe(motivo: unknown): string {
  * con el nombre, el estado, la persona y la devolución de cada equipo, y los préstamos vencidos de
  * GET /api/prestamos/vencidos. IT elige un equipo reservado y lo entrega con
  * POST /api/equipos/{id}/entrega (HU-PRE-02), o elige uno disponible y lo presta escribiendo la persona y la fecha de
- * devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03). Si la API falla, enseña su mensaje tal cual.
+ * devolución con POST /api/equipos/{id}/prestamo (HU-PRE-03), o elige uno prestado y apunta su devolución con
+ * POST /api/equipos/{id}/devolucion (HU-PRE-04). Si la API falla, enseña su mensaje tal cual.
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -45,6 +46,10 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [prestando, setPrestando] = useState(false);
   const [errorPrestamo, setErrorPrestamo] = useState<string | null>(null);
   const [prestado, setPrestado] = useState<Equipo | null>(null);
+  const [elegidoDevolucion, setElegidoDevolucion] = useState<string | null>(null);
+  const [devolviendo, setDevolviendo] = useState(false);
+  const [errorDevolucion, setErrorDevolucion] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
 
   useEffect(() => {
     api<Equipo[]>(sesion, "/api/equipos")
@@ -106,6 +111,32 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       })
       .finally(() => {
         setPrestando(false);
+      });
+  }
+
+  const prestados = (equipos ?? []).filter((equipo) => equipo.estado === "prestado");
+  // Sin elegir nada, o si el elegido ya no está prestado, va el primero prestado.
+  const idDevolucion = prestados.some((equipo) => equipo.id === elegidoDevolucion) ? elegidoDevolucion : (prestados[0]?.id ?? null);
+
+  function devolver() {
+    if (!idDevolucion) return;
+    setDevolviendo(true);
+    setErrorDevolucion(null);
+    setDevuelto(null);
+    void api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(idDevolucion)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setDevuelto(equipo);
+        setEquipos((anteriores) => (anteriores ?? []).map((otro) => (otro.id === equipo.id ? equipo : otro)));
+        // Si el préstamo estaba vencido, deja de estarlo.
+        return api<Vencido[]>(sesion, "/api/prestamos/vencidos").then(setVencidos, (motivo: unknown) => {
+          setErrorVencidos(mensajeDe(motivo));
+        });
+      })
+      .catch((motivo: unknown) => {
+        setErrorDevolucion(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setDevolviendo(false);
       });
   }
 
@@ -185,6 +216,29 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       {prestado && (
         <Aviso tipo="exito">{`«${prestado.nombre}» queda prestado a ${prestado.persona ?? ""} hasta el ${prestado.devolucion ?? ""}.`}</Aviso>
       )}
+      {equipos && equipos.length > 0 && (
+        <>
+          <h3>Apuntar la devolución de un equipo prestado</h3>
+          {prestados.length > 0 ? (
+            <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.devolverEquipo" alEnviar={devolver}>
+              <Selector
+                etiqueta="Equipo prestado"
+                nombre="id"
+                opciones={prestados.map((equipo) => ({ id: equipo.id, texto: `${equipo.nombre} · ${equipo.persona ?? ""}` }))}
+                valor={idDevolucion}
+                alCambiar={setElegidoDevolucion}
+              />
+              <Boton variante="primario" enviar desactivado={devolviendo}>
+                Apuntar la devolución
+              </Boton>
+            </Formulario>
+          ) : (
+            <ListaVacia mensaje="Ahora no hay ningún equipo prestado para devolver." />
+          )}
+        </>
+      )}
+      {errorDevolucion && <Aviso tipo="error">{errorDevolucion}</Aviso>}
+      {devuelto && <Aviso tipo="exito">{`«${devuelto.nombre}» vuelve a estar disponible.`}</Aviso>}
       <h3>Préstamos vencidos</h3>
       {errorVencidos && <Aviso tipo="error">{errorVencidos}</Aviso>}
       {vencidos && (
