@@ -5,10 +5,12 @@ import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import { esIT, SOLO_IT } from "../equipos/index.js";
+import { registrarDevolucion } from "./devoluciones.js";
 import { entregarEquipo } from "./entregas.js";
 import { listarEquipos } from "./equipos.js";
 import { prestarEquipo } from "./mostrador.js";
 import { ErrorDePrestamos, solicitarEquipo } from "./solicitudes.js";
+import { listarVencidos } from "./vencidos.js";
 import type { components } from "./api.gen.js";
 
 export { listarEquipos, type EquipoConEstado } from "./equipos.js";
@@ -52,6 +54,21 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;
     }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    if (!esIT(request.persona?.email, process.env.CORREOS_IT)) return reply.code(403).send({ error: SOLO_IT });
+    try {
+      return await reply.code(200).send(await registrarDevolucion(almacen, request.params.id));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.get("/api/prestamos/vencidos", async (request, reply) => {
+    if (!esIT(request.persona?.email, process.env.CORREOS_IT)) return reply.code(403).send({ error: SOLO_IT });
+    return reply.code(200).send(await listarVencidos(almacen, new Date()));
   });
   return Promise.resolve();
 };
