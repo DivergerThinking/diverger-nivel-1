@@ -60,6 +60,33 @@ describe("pantalla Equipos (HU-ACC-01)", () => {
   });
 });
 
+describe("pantalla Equipos: ver los equipos y su estado (HU-EQU-02)", () => {
+  it("enseña el equipo prestado con su persona y devolución, y el disponible sin ellas", async () => {
+    simular(() =>
+      respuesta([
+        { id: "e2", nombre: "Monitor 02", estado: "disponible" },
+        { id: "e1", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+      ]),
+    );
+    render(<Equipos sesion={SESION} />);
+    const prestado = (await screen.findByText("Portátil 07")).closest("[role=row]");
+    expect(prestado?.textContent).toContain("prestado");
+    expect(prestado?.textContent).toContain("ana.perez@empresa.com");
+    expect(prestado?.textContent).toContain("2099-11-20");
+    const disponible = (await screen.findByText("Monitor 02")).closest("[role=row]");
+    expect(disponible?.textContent).toContain("disponible");
+    expect(disponible?.textContent).not.toContain("@");
+    expect(disponible?.textContent).not.toContain("2099-11-20");
+  });
+
+  it("sin equipos dados de alta enseña que no hay equipos", async () => {
+    simular(() => respuesta([]));
+    render(<Equipos sesion={SESION} />);
+    expect(await screen.findByText("No hay equipos.")).toBeTruthy();
+    expect(screen.queryByRole("grid", { name: "Equipos" })).toBeNull();
+  });
+});
+
 describe("pantallas del contexto prestamos", () => {
   it("la pantalla de equipos la ve cualquiera que haya iniciado sesión", () => {
     const equipos = pantallas.find((p) => p.id === "prestamos-equipos");
