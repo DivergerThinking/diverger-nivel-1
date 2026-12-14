@@ -37,7 +37,13 @@ describe("solicitarEquipo (HU-PRE-01)", () => {
       persona: ANA,
       devolucion: "2099-11-20",
     });
-    expect(await almacen.obtener(PRESTAMOS_ACTIVOS, "e1")).toEqual({ equipoId: "e1", estado: "reservado", persona: ANA, devolucion: "2099-11-20" });
+    expect(await almacen.obtener(PRESTAMOS_ACTIVOS, "e1")).toEqual({
+      equipoId: "e1",
+      estado: "reservado",
+      persona: ANA,
+      devolucion: "2099-11-20",
+      historialId: expect.any(String) as string,
+    });
     expect(await almacen.listar<EntradaDeHistorial>(HISTORIAL)).toEqual([
       { equipoId: "e1", persona: ANA, devolucion: "2099-11-20", estado: "reservado", creadoEn: AHORA.toISOString() },
     ]);

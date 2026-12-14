@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { Sesion } from "../pantallas.js";
+import { Gestion } from "./Gestion.js";
+import { pantallas } from "./index.js";
+
+const SESION: Sesion = { token: "token-de-it", persona: { email: "it@empresa.com", nombre: "IT" } };
+
+const RESERVADO = { id: "e1", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+const PRESTADO = { ...RESERVADO, estado: "prestado" };
+const DISPONIBLE = { id: "e2", nombre: "Monitor 02", estado: "disponible" };
+
+function respuesta(cuerpo: unknown, status = 200): Response {
+  return new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
+}
+
+/** Simula la API: GET /api/equipos responde la lista de cada momento y la entrega responde `entrega`. */
+function simularApi(equipos: () => unknown[], entrega: () => Response = () => respuesta({ error: "No se esperaba" }, 500)) {
+  const fetch = vi.fn((ruta: string, opciones: { method: string }) =>
+    Promise.resolve(ruta === "/api/equipos" && opciones.method === "GET" ? respuesta(equipos()) : entrega()),
+  );
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+const tablaDeEquipos = () => screen.findByRole("grid", { name: "Equipos" });
+const formularioDeEntrega = () => screen.findByRole("form", { name: "Entregar un equipo" });
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("pantalla Gestión de préstamos (HU-PRE-02)", () => {
+  it("pide los equipos con el token de la sesión y enseña nombre, estado, persona y devolución", async () => {
+    const fetch = simularApi(() => [DISPONIBLE, RESERVADO]);
+    render(<Gestion sesion={SESION} />);
+    const tabla = await tablaDeEquipos();
+    const fila = (await within(tabla).findByText("Portátil 07")).closest("[role=row]");
+    expect(fila?.textContent).toContain("reservado");
+    expect(fila?.textContent).toContain("ana.perez@empresa.com");
+    expect(fila?.textContent).toContain("2099-11-20");
+    expect(await within(tabla).findByText("Monitor 02")).toBeTruthy();
+    expect(tabla.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-it" } });
+  });
+
+  it("entrega el equipo reservado con el token de la sesión y lo enseña prestado a la misma persona y fecha", async () => {
+    let lista: unknown[] = [DISPONIBLE, RESERVADO];
+    const fetch = simularApi(
+      () => lista,
+      () => {
+        lista = [DISPONIBLE, PRESTADO];
+        return respuesta(PRESTADO);
+      },
+    );
+    render(<Gestion sesion={SESION} />);
+    fireEvent.submit(await formularioDeEntrega());
+    const aviso = await screen.findByRole("status");
+    expect(aviso.textContent).toContain("Portátil 07");
+    expect(aviso.textContent).toContain("ana.perez@empresa.com");
+    expect(aviso.textContent).toContain("2099-11-20");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/entrega", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    const tabla = await tablaDeEquipos();
+    const fila = (await within(tabla).findByText("prestado")).closest("[role=row]");
+    expect(fila?.textContent).toContain("Portátil 07");
+    expect(fila?.textContent).toContain("ana.perez@empresa.com");
+    expect(fila?.textContent).toContain("2099-11-20");
+  });
+
+  it("solo ofrece para entregar los equipos reservados y entrega el que elige IT", async () => {
+    const otro = { id: "e3", nombre: "Proyector 01", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-12-01" };
+    const fetch = simularApi(
+      () => [DISPONIBLE, RESERVADO, otro],
+      () => respuesta({ ...otro, estado: "prestado" }),
+    );
+    render(<Gestion sesion={SESION} />);
+    await formularioDeEntrega();
+    const selector = document.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["e1", "e3"]);
+    if (selector) fireEvent.change(selector, { target: { value: "e3" } });
+    fireEvent.submit(await formularioDeEntrega());
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e3/entrega", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("lleva las marcas del contrato de pantallas: el formulario de la entrega y el equipo", async () => {
+    simularApi(() => [RESERVADO]);
+    render(<Gestion sesion={SESION} />);
+    const formulario = await formularioDeEntrega();
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.entregarEquipo");
+    expect(document.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("e1");
+  });
+
+  it("sin equipos reservados no enseña el formulario de entrega", async () => {
+    simularApi(() => [DISPONIBLE]);
+    render(<Gestion sesion={SESION} />);
+    expect(await screen.findByText("No hay equipos reservados para entregar.")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Entregar un equipo" })).toBeNull();
+  });
+
+  it("sin equipos enseña la lista vacía con la marca de prestamos.listarEquipos", async () => {
+    simularApi(() => []);
+    render(<Gestion sesion={SESION} />);
+    const vacia = await screen.findByText("No hay equipos.");
+    expect(vacia.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+  });
+
+  it.each([
+    { status: 409, mensaje: "El equipo no está reservado" },
+    { status: 404, mensaje: "No existe el equipo" },
+    { status: 403, mensaje: "Solo IT puede hacer esto." },
+  ])("si la API responde $status, enseña tal cual «$mensaje»", async ({ status, mensaje }) => {
+    simularApi(
+      () => [RESERVADO],
+      () => respuesta({ error: mensaje }, status),
+    );
+    render(<Gestion sesion={SESION} />);
+    fireEvent.submit(await formularioDeEntrega());
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+
+  it("si la lista falla, enseña tal cual el mensaje de la API", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(respuesta({ error: "Inicia sesión con Google." }, 401))));
+    render(<Gestion sesion={SESION} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
+  });
+});
+
+describe("pantallas del contexto prestamos: gestión", () => {
+  it("la pantalla de gestión es solo de IT: la ve quien puede pedir los vencidos", async () => {
+    const gestion = pantallas.find((p) => p.id === "prestamos-gestion");
+    expect(gestion?.Componente).toBe(Gestion);
+    const fetch = vi.fn(() => Promise.resolve(respuesta({ error: "Solo IT puede hacer esto." }, 403)));
+    vi.stubGlobal("fetch", fetch);
+    expect(await gestion?.visible?.(SESION)).toBe(false);
+    expect(fetch).toHaveBeenCalledWith("/api/prestamos/vencidos", expect.objectContaining({ method: "GET" }));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(respuesta([]))));
+    expect(await gestion?.visible?.(SESION)).toBe(true);
+  });
+});

@@ -4,6 +4,8 @@
 import type { FastifyPluginAsync } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
+import { esIT, SOLO_IT } from "../equipos/index.js";
+import { entregarEquipo } from "./entregas.js";
 import { listarEquipos } from "./equipos.js";
 import { ErrorDePrestamos, solicitarEquipo } from "./solicitudes.js";
 import type { components } from "./api.gen.js";
@@ -22,6 +24,17 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     try {
       const equipo = await solicitarEquipo(almacen, request.params.id, persona, request.body?.devolucion, new Date());
       return await reply.code(201).send(equipo);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/entrega", async (request, reply) => {
+    // La lista de IT se lee de la configuración del despliegue en cada petición (HU-ACC-02).
+    if (!esIT(request.persona?.email, process.env.CORREOS_IT)) return reply.code(403).send({ error: SOLO_IT });
+    try {
+      return await reply.code(200).send(await entregarEquipo(almacen, request.params.id, new Date()));
     } catch (error) {
       if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
       throw error;
