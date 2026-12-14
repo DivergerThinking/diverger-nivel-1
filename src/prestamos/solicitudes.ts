@@ -54,10 +54,11 @@ export async function solicitarEquipo(
     const equipo = await obtenerEquipo(tx, equipoId);
     if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
     if (await tx.obtener<PrestamoActivo>(PRESTAMOS_ACTIVOS, equipoId)) throw new ErrorDePrestamos(409, NO_DISPONIBLE);
-    const activo: PrestamoActivo = { equipoId, estado: "reservado", persona, devolucion };
+    const historialId = randomUUID();
+    const activo: PrestamoActivo = { equipoId, estado: "reservado", persona, devolucion, historialId };
     const entrada: EntradaDeHistorial = { equipoId, persona, devolucion, estado: "reservado", creadoEn: ahora.toISOString() };
     tx.guardar(PRESTAMOS_ACTIVOS, equipoId, activo);
-    tx.guardar(HISTORIAL, randomUUID(), entrada);
+    tx.guardar(HISTORIAL, historialId, entrada);
     return { id: equipo.id, nombre: equipo.nombre, estado: activo.estado, persona, devolucion };
   });
 }

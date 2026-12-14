@@ -15,6 +15,8 @@ export interface PrestamoActivo {
   estado: "reservado" | "prestado";
   persona: string;
   devolucion: string;
+  /** La entrada del historial de esta reserva o préstamo, para actualizarla al entregar o devolver el equipo. */
+  historialId?: string;
 }
 
 /** Todos los equipos, ordenados por nombre: disponibles si no tienen préstamo activo; si lo tienen, con persona y devolución. */
