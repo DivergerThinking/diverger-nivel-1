@@ -14,11 +14,20 @@ function respuesta(cuerpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
 }
 
-/** Simula la API: GET /api/equipos responde la lista de cada momento y la entrega responde `entrega`. */
-function simularApi(equipos: () => unknown[], entrega: () => Response = () => respuesta({ error: "No se esperaba" }, 500)) {
-  const fetch = vi.fn((ruta: string, opciones: { method: string }) =>
-    Promise.resolve(ruta === "/api/equipos" && opciones.method === "GET" ? respuesta(equipos()) : entrega()),
-  );
+/**
+ * Simula la API: GET /api/equipos responde la lista de cada momento, GET /api/prestamos/vencidos responde `vencidos` y
+ * cualquier otra llamada (la acción de la persona) responde `entrega`.
+ */
+function simularApi(
+  equipos: () => unknown[],
+  entrega: () => Response = () => respuesta({ error: "No se esperaba" }, 500),
+  vencidos: () => Response = () => respuesta([]),
+) {
+  const fetch = vi.fn((ruta: string, opciones: { method: string }) => {
+    if (ruta === "/api/equipos" && opciones.method === "GET") return Promise.resolve(respuesta(equipos()));
+    if (ruta === "/api/prestamos/vencidos" && opciones.method === "GET") return Promise.resolve(vencidos());
+    return Promise.resolve(entrega());
+  });
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
@@ -210,6 +219,126 @@ describe("pantalla Gestión de préstamos: prestar en el mostrador (HU-PRE-03)",
     render(<Gestion sesion={SESION} />);
     await prestar("ana.perez@empresa.com", "2099-11-20");
     expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+});
+
+describe("pantalla Gestión de préstamos: apuntar la devolución (HU-PRE-04)", () => {
+  const formularioDeDevolucion = () => screen.findByRole("form", { name: "Apuntar una devolución" });
+  const DEVUELTO = { id: "e1", nombre: "Portátil 07", estado: "disponible" };
+
+  it("apunta la devolución del equipo prestado con el token de la sesión y lo enseña disponible sin persona ni devolución", async () => {
+    let lista: unknown[] = [DISPONIBLE, PRESTADO];
+    const fetch = simularApi(
+      () => lista,
+      () => {
+        lista = [DISPONIBLE, DEVUELTO];
+        return respuesta(DEVUELTO);
+      },
+    );
+    render(<Gestion sesion={SESION} />);
+    fireEvent.submit(await formularioDeDevolucion());
+    const aviso = await screen.findByRole("status");
+    expect(aviso.textContent).toContain("Portátil 07");
+    expect(aviso.textContent).toContain("disponible");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e1/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+    expect(await screen.findByText("No hay equipos prestados para devolver.")).toBeTruthy();
+    const tabla = await tablaDeEquipos();
+    const fila = (await within(tabla).findByText("Portátil 07")).closest("[role=row]");
+    expect(fila?.textContent).toContain("disponible");
+    expect(fila?.textContent).not.toContain("ana.perez@empresa.com");
+    expect(fila?.textContent).not.toContain("2099-11-20");
+  });
+
+  it("solo ofrece para devolver los equipos prestados y devuelve el que elige IT", async () => {
+    const otro = { id: "e3", nombre: "Proyector 01", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-12-01" };
+    const reservado = { ...RESERVADO, id: "e5", nombre: "Ratón 05" };
+    const fetch = simularApi(
+      () => [DISPONIBLE, reservado, PRESTADO, otro],
+      () => respuesta({ id: "e3", nombre: "Proyector 01", estado: "disponible" }),
+    );
+    render(<Gestion sesion={SESION} />);
+    const formulario = await formularioDeDevolucion();
+    const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["e1", "e3"]);
+    if (selector) fireEvent.change(selector, { target: { value: "e3" } });
+    fireEvent.submit(await formularioDeDevolucion());
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e3/devolucion", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("lleva las marcas del contrato de pantallas: el formulario de la devolución y el equipo", async () => {
+    simularApi(() => [PRESTADO]);
+    render(<Gestion sesion={SESION} />);
+    const formulario = await formularioDeDevolucion();
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.registrarDevolucion");
+    expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("e1");
+  });
+
+  it("sin equipos prestados no enseña el formulario de devolución", async () => {
+    simularApi(() => [DISPONIBLE, RESERVADO]);
+    render(<Gestion sesion={SESION} />);
+    expect(await screen.findByText("No hay equipos prestados para devolver.")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Apuntar una devolución" })).toBeNull();
+  });
+
+  it.each([
+    { status: 409, mensaje: "El equipo no está prestado" },
+    { status: 404, mensaje: "No existe el equipo" },
+    { status: 403, mensaje: "Solo IT puede hacer esto." },
+  ])("si la API responde $status, enseña tal cual «$mensaje»", async ({ status, mensaje }) => {
+    simularApi(
+      () => [PRESTADO],
+      () => respuesta({ error: mensaje }, status),
+    );
+    render(<Gestion sesion={SESION} />);
+    fireEvent.submit(await formularioDeDevolucion());
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+  });
+
+  it("enseña los préstamos vencidos de la API con su marca, pedidos con el token de la sesión", async () => {
+    const VENCIDO = { id: "e1", nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2020-11-20" };
+    const fetch = simularApi(
+      () => [{ ...PRESTADO, devolucion: "2020-11-20" }],
+      undefined,
+      () => respuesta([VENCIDO]),
+    );
+    render(<Gestion sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Préstamos vencidos" });
+    const fila = (await within(tabla).findByText("2020-11-20")).closest("[role=row]");
+    expect(fila?.textContent).toContain("Portátil 07");
+    expect(fila?.textContent).toContain("ana.perez@empresa.com");
+    expect(tabla.getAttribute("data-operacion")).toBe("prestamos.listarVencidos");
+    expect(fetch).toHaveBeenCalledWith("/api/prestamos/vencidos", { method: "GET", headers: { authorization: "Bearer token-de-it" } });
+  });
+
+  it("al apuntar la devolución de un vencido, deja de enseñarlo entre los vencidos", async () => {
+    const VENCIDO = { id: "e1", nombre: "Portátil 07", persona: "ana.perez@empresa.com", devolucion: "2020-11-20" };
+    let equipos: unknown[] = [{ ...PRESTADO, devolucion: "2020-11-20" }];
+    let vencidos: unknown[] = [VENCIDO];
+    simularApi(
+      () => equipos,
+      () => {
+        equipos = [DEVUELTO];
+        vencidos = [];
+        return respuesta(DEVUELTO);
+      },
+      () => respuesta(vencidos),
+    );
+    render(<Gestion sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Préstamos vencidos" });
+    expect(await within(tabla).findByText("2020-11-20")).toBeTruthy();
+    fireEvent.submit(await formularioDeDevolucion());
+    expect(await screen.findByText("No hay préstamos vencidos.")).toBeTruthy();
+  });
+
+  it("si los vencidos fallan, enseña tal cual el mensaje de la API", async () => {
+    simularApi(
+      () => [PRESTADO],
+      undefined,
+      () => respuesta({ error: "Solo IT puede hacer esto." }, 403),
+    );
+    render(<Gestion sesion={SESION} />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Solo IT puede hacer esto.");
   });
 });
 
