@@ -37,6 +37,34 @@ describe("listarEquipos con su estado", () => {
   });
 });
 
+describe("ver los equipos y su estado (HU-EQU-02)", () => {
+  async function pedirEquipos() {
+    const app = Fastify();
+    app.decorateRequest("persona", null);
+    await app.register(rutas, { almacen });
+    const respuesta = await app.inject({ method: "GET", url: "/api/equipos" });
+    await app.close();
+    return respuesta;
+  }
+
+  it("un equipo prestado enseña persona y devolución, y uno disponible va sin ellas", async () => {
+    await inventario(almacen, { id: "e1", nombre: "Portátil 07" }, { id: "e2", nombre: "Monitor 02" });
+    await almacen.guardar(PRESTAMOS_ACTIVOS, "e1", { equipoId: "e1", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await pedirEquipos();
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: "e2", nombre: "Monitor 02", estado: "disponible" },
+      { id: "e1", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("sin ningún equipo dado de alta responde 200 con la lista vacía", async () => {
+    const respuesta = await pedirEquipos();
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+});
+
 describe("GET /api/equipos", () => {
   it("responde 200 con los equipos y su estado", async () => {
     await inventario(almacen, { id: "e1", nombre: "Portátil 07" });
