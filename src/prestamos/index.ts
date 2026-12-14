@@ -8,6 +8,7 @@ import { esIT, SOLO_IT } from "../equipos/index.js";
 import { registrarDevolucion } from "./devoluciones.js";
 import { entregarEquipo } from "./entregas.js";
 import { listarEquipos } from "./equipos.js";
+import { listarHistorial } from "./historial.js";
 import { prestarEquipo } from "./mostrador.js";
 import { ErrorDePrestamos, solicitarEquipo } from "./solicitudes.js";
 import { listarVencidos } from "./vencidos.js";
@@ -69,6 +70,16 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   app.get("/api/prestamos/vencidos", async (request, reply) => {
     if (!esIT(request.persona?.email, process.env.CORREOS_IT)) return reply.code(403).send({ error: SOLO_IT });
     return reply.code(200).send(await listarVencidos(almacen, new Date()));
+  });
+
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    if (!esIT(request.persona?.email, process.env.CORREOS_IT)) return reply.code(403).send({ error: SOLO_IT });
+    try {
+      return await reply.code(200).send(await listarHistorial(almacen, request.params.id));
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
   return Promise.resolve();
 };
