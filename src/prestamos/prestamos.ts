@@ -8,6 +8,7 @@ export type EquipoDisponible = components["schemas"]["EquipoDisponible"];
 export type EquipoReservado = components["schemas"]["EquipoReservado"];
 export type EquipoPrestado = components["schemas"]["EquipoPrestado"];
 export type ErrorDePrestamos = components["schemas"]["Error"];
+export type PrestamoVencido = components["schemas"]["PrestamoVencido"];
 
 /** El préstamo activo de un equipo, guardado en su situación. */
 export interface PrestamoActivo {
@@ -222,6 +223,25 @@ export function equipoConEstado(equipo: { id: string; nombre: string }, situacio
   const activo = situacion?.prestamoActivo;
   if (!activo) return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
   return { id: equipo.id, nombre: equipo.nombre, estado: activo.estado, persona: activo.persona, devolucion: activo.devolucion };
+}
+
+/**
+ * Los equipos prestados con una fecha de devolución anterior a `hoy` (el día en Madrid, AAAA-MM-DD), del más antiguo
+ * al más reciente; con la misma fecha, por nombre. Uno que vence hoy aún no está vencido, y uno reservado no cuenta:
+ * todavía no se lo ha llevado nadie. Un equipo con situación pero sin alta en `equipos` no sale.
+ */
+export async function listarVencidos(almacen: Almacen, hoy: string): Promise<PrestamoVencido[]> {
+  const [equipos, situaciones] = await Promise.all([listarEquipos(almacen), almacen.listar<Situacion>(SITUACIONES)]);
+  const nombres = new Map(equipos.map((e) => [e.id, e.nombre]));
+  const vencidos: PrestamoVencido[] = [];
+  for (const situacion of situaciones) {
+    const activo = situacion.prestamoActivo;
+    const nombre = nombres.get(situacion.equipoId);
+    // Las dos fechas son AAAA-MM-DD: compararlas como texto es compararlas como fechas.
+    if (!activo || activo.estado !== "prestado" || activo.devolucion >= hoy || nombre === undefined) continue;
+    vencidos.push({ id: situacion.equipoId, nombre, persona: activo.persona, devolucion: activo.devolucion });
+  }
+  return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre, "es"));
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   entregarEquipo,
   hoyEnMadrid,
   listarEquiposConEstado,
+  listarVencidos,
   prestarEquipo,
   solicitarEquipo,
 } from "./prestamos.js";
@@ -79,6 +80,12 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     // El servidor ya responde 401 sin sesión; se repite aquí para que la ruta nunca enseñe equipos sin ella.
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
     return reply.code(200).send(await listarEquiposConEstado(almacen));
+  });
+
+  app.get("/api/prestamos/vencidos", async (request, reply) => {
+    if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+    if (!esDeIT(request.persona.email)) return reply.code(403).send({ error: SOLO_IT });
+    return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid(new Date())));
   });
 
   app.post<{ Params: { id: string } }>(RUTA_SOLICITUD, async (request, reply) => {
