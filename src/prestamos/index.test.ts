@@ -638,3 +638,66 @@ describe("POST /api/equipos/{id}/devolucion", () => {
     }
   });
 });
+
+function vencidos(correo?: string) {
+  return app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: correo ? { "x-correo": correo } : {} });
+}
+
+describe("GET /api/prestamos/vencidos", () => {
+  it("HU-SEG-01 criterio 1: ve «Monitor 12» (2020-01-10) antes que «Portátil 07» (2020-03-15), con id, nombre, persona y devolucion", async () => {
+    const portatil = await alta("Portátil 07");
+    const monitor = await alta("Monitor 12");
+    expect((await prestar(portatil, MARTA, { persona: ANA, devolucion: "2020-03-15" })).statusCode).toBe(201);
+    expect((await prestar(monitor, MARTA, { persona: LUIS, devolucion: "2020-01-10" })).statusCode).toBe(201);
+    const respuesta = await vencidos(MARTA);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: monitor, nombre: "Monitor 12", persona: LUIS, devolucion: "2020-01-10" },
+      { id: portatil, nombre: "Portátil 07", persona: ANA, devolucion: "2020-03-15" },
+    ]);
+  });
+
+  it("HU-SEG-01 criterio 2: «Proyector 03» prestado con la fecha de hoy en Madrid como devolución no aparece", async () => {
+    const id = await alta("Proyector 03");
+    expect((await prestar(id, MARTA, { persona: ANA, devolucion: hoyEnMadrid(new Date()) })).statusCode).toBe(201);
+    const respuesta = await vencidos(MARTA);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+    expect(respuesta.body).not.toContain("Proyector 03");
+  });
+
+  it("HU-SEG-01 criterio 3: el empleado «luis.gomez@empresa.com» recibe 403 «Solo IT puede hacer esto.» y no ve ningún préstamo", async () => {
+    const id = await alta("Monitor 12");
+    await prestar(id, MARTA, { persona: ANA, devolucion: "2020-01-10" });
+    const respuesta = await vencidos(LUIS);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(respuesta.body).not.toContain("Monitor 12");
+  });
+
+  it("ni los que vencen en el futuro, ni los reservados, ni los devueltos están vencidos", async () => {
+    const futuro = await alta("Portátil 07");
+    const devuelto = await alta("Monitor 12");
+    const reservado = await alta("Proyector 03");
+    await prestar(futuro, MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    await prestar(devuelto, MARTA, { persona: ANA, devolucion: "2020-01-10" });
+    expect((await devolver(devuelto, MARTA)).statusCode).toBe(200);
+    await almacen.guardar(SITUACIONES, reservado, {
+      equipoId: reservado,
+      ultimoNumero: 1,
+      prestamoActivo: { numero: 1, persona: LUIS, devolucion: "2020-01-10", estado: "reservado" },
+    } satisfies Situacion);
+    const respuesta = await vencidos(MARTA);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("sin sesión iniciada da 401 «Inicia sesión con Google.» y ningún préstamo", async () => {
+    const id = await alta("Monitor 12");
+    await prestar(id, MARTA, { persona: ANA, devolucion: "2020-01-10" });
+    const respuesta = await vencidos();
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(respuesta.body).not.toContain("Monitor 12");
+  });
+});

@@ -10,6 +10,7 @@ import {
   esFechaQueExiste,
   hoyEnMadrid,
   listarEquiposConEstado,
+  listarVencidos,
   prestarEquipo,
   solicitarEquipo,
   type Situacion,
@@ -41,6 +42,20 @@ describe("listarEquiposConEstado", () => {
     const almacen = almacenEnMemoria();
     await almacen.guardar(SITUACIONES, EQUIPO.id, { equipoId: EQUIPO.id, ultimoNumero: 0, prestamoActivo: null } satisfies Situacion);
     expect(await listarEquiposConEstado(almacen)).toEqual([]);
+  });
+});
+
+describe("listarVencidos", () => {
+  const prestado = (equipoId: string, devolucion: string): Situacion => ({
+    equipoId,
+    ultimoNumero: 1,
+    prestamoActivo: { numero: 1, persona: "ana.perez@empresa.com", devolucion, estado: "prestado" },
+  });
+
+  it("sin equipos dados de alta no da ninguno, aunque haya situaciones vencidas guardadas", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar(SITUACIONES, EQUIPO.id, prestado(EQUIPO.id, "2020-01-10"));
+    expect(await listarVencidos(almacen, "2030-06-15")).toEqual([]);
   });
 });
 
