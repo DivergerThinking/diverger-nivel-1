@@ -8,6 +8,7 @@ import {
   FALTA_LA_FECHA,
   SIN_SESION,
   SOLO_IT,
+  devolverEquipo,
   entregarEquipo,
   hoyEnMadrid,
   listarEquiposConEstado,
@@ -18,6 +19,7 @@ import {
 const RUTA_SOLICITUD = "/api/equipos/:id/solicitud";
 const RUTA_ENTREGA = "/api/equipos/:id/entrega";
 const RUTA_PRESTAMO = "/api/equipos/:id/prestamo";
+const RUTA_DEVOLUCION = "/api/equipos/:id/devolucion";
 
 /** Si el error es de Fastify al leer el cuerpo: vacío, JSON mal formado o un tipo de contenido que no es JSON. */
 function esErrorDelCuerpo(error: unknown): boolean {
@@ -31,21 +33,36 @@ function idDeLaRuta(request: FastifyRequest): string {
   return typeof params?.id === "string" ? params.id : "";
 }
 
-/** La entrega: sin sesión 401, sin ser de IT 403 y, si no, la de entregarEquipo. No lee el cuerpo. */
-async function responderEntrega(almacen: Almacen, request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+/** Una operación de IT sobre un equipo que no lee el cuerpo, como la entrega o la devolución. */
+type OperacionSinCuerpo = (almacen: Almacen, equipoId: string) => Promise<{ status: number; cuerpo: unknown }>;
+
+/** Sin sesión 401, sin ser de IT 403 y, si no, lo que responda la operación. No lee el cuerpo. */
+async function responderSinCuerpo(
+  operacion: OperacionSinCuerpo,
+  almacen: Almacen,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply> {
   if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
   // El permiso va antes que todo lo demás (ADR 0004).
   if (!esDeIT(request.persona.email)) return reply.code(403).send({ error: SOLO_IT });
-  const resultado = await entregarEquipo(almacen, idDeLaRuta(request));
+  const resultado = await operacion(almacen, idDeLaRuta(request));
   return reply.code(resultado.status).send(resultado.cuerpo);
 }
+
+/** Las rutas que no leen el cuerpo, con la operación de cada una. */
+const SIN_CUERPO = new Map<string | undefined, OperacionSinCuerpo>([
+  [RUTA_ENTREGA, entregarEquipo],
+  [RUTA_DEVOLUCION, devolverEquipo],
+]);
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
   app.setErrorHandler((error, request, reply) => {
     if (!esErrorDelCuerpo(error)) return reply.send(error);
-    // La entrega no lee el cuerpo: funciona igual aunque no sea un objeto JSON.
-    if (request.routeOptions.url === RUTA_ENTREGA) return responderEntrega(almacen, request, reply);
+    // La entrega y la devolución no leen el cuerpo: funcionan igual aunque no sea un objeto JSON.
+    const sinCuerpo = SIN_CUERPO.get(request.routeOptions.url);
+    if (sinCuerpo) return responderSinCuerpo(sinCuerpo, almacen, request, reply);
     // En el préstamo en el mostrador, un cuerpo que no es un objeto JSON cuenta como datos que faltan, después del permiso.
     if (request.routeOptions.url === RUTA_PRESTAMO) {
       if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
@@ -71,7 +88,9 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     return reply.code(resultado.status).send(resultado.cuerpo);
   });
 
-  app.post(RUTA_ENTREGA, (request, reply) => responderEntrega(almacen, request, reply));
+  app.post(RUTA_ENTREGA, (request, reply) => responderSinCuerpo(entregarEquipo, almacen, request, reply));
+
+  app.post(RUTA_DEVOLUCION, (request, reply) => responderSinCuerpo(devolverEquipo, almacen, request, reply));
 
   app.post<{ Params: { id: string } }>(RUTA_PRESTAMO, async (request, reply) => {
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });

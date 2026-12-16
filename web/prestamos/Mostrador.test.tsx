@@ -297,6 +297,102 @@ describe("pantalla Mostrador: prestar un equipo disponible (HU-PRE-03)", () => {
   });
 });
 
+const PRESTADO_DE_ANA = { id: PORTATIL, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" };
+const DEVUELTO = { id: PORTATIL, nombre: "Portátil 07", estado: "disponible" };
+
+/**
+ * Simula la API para la devolución: GET /api/equipos da la lista, GET /api/prestamos/vencidos ninguno y la devolución
+ * responde lo que diga `devolucion`; si sale bien, «Portátil 07» vuelve a estar disponible.
+ */
+function servidorDeDevoluciones(devolucion: () => Response) {
+  let lista: unknown[] = [DISPONIBLE, PRESTADO_DE_ANA];
+  const fetch = vi.fn((ruta: string) => {
+    if (ruta === "/api/equipos") return Promise.resolve(respuesta(lista));
+    if (ruta === "/api/prestamos/vencidos") return Promise.resolve(respuesta([]));
+    const contestacion = devolucion();
+    if (contestacion.ok) lista = [DISPONIBLE, DEVUELTO];
+    return Promise.resolve(contestacion);
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+const formularioDeDevolucion = () => screen.getByRole("form", { name: "Apuntar una devolución" });
+
+function selectorDeLaDevolucion(): HTMLSelectElement {
+  const selector = formularioDeDevolucion().querySelector<HTMLSelectElement>('select[name="id"]');
+  if (!selector) throw new Error("No está el selector del equipo que se devuelve");
+  return selector;
+}
+
+const opcionesDeLaDevolucion = () => [...selectorDeLaDevolucion().options].map((o) => o.textContent);
+
+async function elegirYDevolver(id: string | null) {
+  await filaDe("Portátil 07");
+  if (id) fireEvent.change(selectorDeLaDevolucion(), { target: { value: id } });
+  fireEvent.submit(formularioDeDevolucion());
+}
+
+describe("pantalla Mostrador: apuntar la devolución de un equipo prestado (HU-PRE-04)", () => {
+  it("apunta la devolución de «Portátil 07» con el token de la sesión y la tabla lo enseña disponible, sin persona ni devolución", async () => {
+    const fetch = servidorDeDevoluciones(() => respuesta(DEVUELTO, 200));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYDevolver(PORTATIL);
+    expect((await screen.findByRole("status")).textContent).toBe("«Portátil 07» vuelve a estar disponible.");
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${PORTATIL}/devolucion`, { method: "POST", headers: { authorization: "Bearer token-de-marta" } });
+    await waitFor(() => {
+      const fila = within(screen.getByRole("grid", { name: "Equipos" })).getByText("Portátil 07").closest("[role=row]");
+      expect(fila?.textContent).toContain("disponible");
+      expect(fila?.textContent).not.toContain(ANA);
+      expect(fila?.textContent).not.toContain("2099-11-20");
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("solo ofrece los equipos prestados, con la persona que los tiene, y después de devolverlo ya no lo ofrece", async () => {
+    servidorDeDevoluciones(() => respuesta(DEVUELTO, 200));
+    render(<Mostrador sesion={SESION} />);
+    await filaDe("Portátil 07");
+    await waitFor(() => {
+      expect(opcionesDeLaDevolucion()).toContain(`Portátil 07 (${ANA})`);
+      expect(opcionesDeLaDevolucion().some((o) => o.includes("Monitor 12"))).toBe(false);
+    });
+    await elegirYDevolver(PORTATIL);
+    await screen.findByRole("status");
+    await waitFor(() => {
+      expect(opcionesDeLaDevolucion().some((o) => o.includes("Portátil 07"))).toBe(false);
+    });
+  });
+
+  it.each([
+    [409, "El equipo no está prestado"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("si la API responde %i, enseña «%s» tal cual", async (status, mensaje) => {
+    servidorDeDevoluciones(() => respuesta({ error: mensaje }, status));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYDevolver(PORTATIL);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("sin elegir equipo no llama a la API y pide que se elija uno", async () => {
+    const fetch = servidorDeDevoluciones(() => respuesta(DEVUELTO, 200));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYDevolver(null);
+    expect((await screen.findByRole("alert")).textContent).toBe("Elige el equipo prestado que te han devuelto.");
+    expect(fetch.mock.calls.some(([ruta]) => ruta.endsWith("/devolucion"))).toBe(false);
+  });
+
+  it("lleva las marcas del contrato de pantallas en el formulario y su selector", async () => {
+    servidorDeDevoluciones(() => respuesta(DEVUELTO, 200));
+    render(<Mostrador sesion={SESION} />);
+    await filaDe("Portátil 07");
+    expect(formularioDeDevolucion().getAttribute("data-operacion")).toBe("prestamos.devolverEquipo");
+    expect(selectorDeLaDevolucion().getAttribute("name")).toBe("id");
+  });
+});
+
 describe("pantalla Mostrador: quién la ve", () => {
   const visible = pantallas.find((p) => p.id === "prestamos-mostrador")?.visible;
 
