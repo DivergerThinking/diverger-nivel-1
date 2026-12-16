@@ -29,7 +29,7 @@ describe("pantalla Equipos", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("enseña el correo con el que la persona ha entrado", () => {
+  it("HU-ACC-01: enseña el correo con el que la persona ha entrado, «luis.gomez@empresa.com»", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta([])));
     render(<Equipos sesion={SESION} />);
     expect(screen.getByText("Has entrado como luis.gomez@empresa.com.")).toBeTruthy();
