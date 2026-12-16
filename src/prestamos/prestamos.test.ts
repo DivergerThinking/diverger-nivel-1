@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
-import { SITUACIONES, equipoConEstado, listarEquiposConEstado, type Situacion } from "./prestamos.js";
+import {
+  SITUACIONES,
+  devolucionDeLaSolicitud,
+  equipoConEstado,
+  esFechaQueExiste,
+  hoyEnMadrid,
+  listarEquiposConEstado,
+  solicitarEquipo,
+  type Situacion,
+} from "./prestamos.js";
 
 const EQUIPO = { id: "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f", nombre: "Portátil 07" };
 
@@ -28,5 +37,67 @@ describe("listarEquiposConEstado", () => {
     const almacen = almacenEnMemoria();
     await almacen.guardar(SITUACIONES, EQUIPO.id, { equipoId: EQUIPO.id, ultimoNumero: 0, prestamoActivo: null } satisfies Situacion);
     expect(await listarEquiposConEstado(almacen)).toEqual([]);
+  });
+});
+
+describe("hoyEnMadrid", () => {
+  it("da el día en Madrid, no el de UTC: a las 23:30 UTC del 31/12 ya es 1/1 en Madrid", () => {
+    expect(hoyEnMadrid(new Date("2030-12-31T23:30:00Z"))).toBe("2031-01-01");
+  });
+
+  it("a las 21:30 UTC de un día de verano ya es el día siguiente en Madrid (UTC+2)", () => {
+    expect(hoyEnMadrid(new Date("2030-07-14T22:30:00Z"))).toBe("2030-07-15");
+    expect(hoyEnMadrid(new Date("2030-07-14T21:30:00Z"))).toBe("2030-07-14");
+  });
+});
+
+describe("esFechaQueExiste", () => {
+  it("acepta días que existen, también el 29 de febrero de un año bisiesto", () => {
+    expect(esFechaQueExiste("2099-11-20")).toBe(true);
+    expect(esFechaQueExiste("2028-02-29")).toBe(true);
+  });
+
+  it("rechaza días que no existen y textos sin la forma AAAA-MM-DD", () => {
+    expect(esFechaQueExiste("2026-02-30")).toBe(false);
+    expect(esFechaQueExiste("2027-02-29")).toBe(false);
+    expect(esFechaQueExiste("2099-13-01")).toBe(false);
+    expect(esFechaQueExiste("20/11/2099")).toBe(false);
+    expect(esFechaQueExiste("2099-11-20T10:00:00Z")).toBe(false);
+  });
+});
+
+describe("devolucionDeLaSolicitud", () => {
+  const HOY = "2050-06-15";
+
+  it("sin cuerpo, sin devolucion o con ella vacía, «Falta la fecha de devolución»", () => {
+    for (const cuerpo of [undefined, null, "2099-11-20", [], {}, { devolucion: "" }, { devolucion: "  " }, { devolucion: null }]) {
+      expect(devolucionDeLaSolicitud(cuerpo, HOY)).toEqual({ error: "Falta la fecha de devolución" });
+    }
+  });
+
+  it("con un día que no existe o que no es texto, «La fecha de devolución no es válida»", () => {
+    expect(devolucionDeLaSolicitud({ devolucion: "2026-02-30" }, HOY)).toEqual({ error: "La fecha de devolución no es válida" });
+    expect(devolucionDeLaSolicitud({ devolucion: 20991120 }, HOY)).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("con un día anterior a hoy, «La fecha de devolución ya ha pasado»", () => {
+    expect(devolucionDeLaSolicitud({ devolucion: "2050-06-14" }, HOY)).toEqual({ error: "La fecha de devolución ya ha pasado" });
+  });
+
+  it("la de hoy y las futuras valen", () => {
+    expect(devolucionDeLaSolicitud({ devolucion: HOY }, HOY)).toEqual({ fecha: HOY });
+    expect(devolucionDeLaSolicitud({ devolucion: "2050-06-16" }, HOY)).toEqual({ fecha: "2050-06-16" });
+  });
+});
+
+describe("solicitarEquipo", () => {
+  it("comprueba los datos antes que el equipo: un id que no existe con la fecha que falta da 400", async () => {
+    const resultado = await solicitarEquipo(almacenEnMemoria(), "no-existe", "luis.gomez@empresa.com", {}, "2050-06-15");
+    expect(resultado).toEqual({ status: 400, cuerpo: { error: "Falta la fecha de devolución" } });
+  });
+
+  it("HU-PRE-01: un equipo que no existe da 404 «No existe el equipo»", async () => {
+    const resultado = await solicitarEquipo(almacenEnMemoria(), "no-existe", "luis.gomez@empresa.com", { devolucion: "2099-11-20" }, "2050-06-15");
+    expect(resultado).toEqual({ status: 404, cuerpo: { error: "No existe el equipo" } });
   });
 });
