@@ -29,7 +29,8 @@ const mensajeDe =(motivo: unknown) => (motivo instanceof Error ? motivo.message 
 /**
  * Pantalla «prestamos-mostrador» (spec/contextos/prestamos/pantallas.md), solo para IT: todos los equipos con su
  * estado, de prestamos.listarEquipos, el formulario para entregar uno reservado con prestamos.entregarEquipo, el de
- * prestar uno disponible a una persona con prestamos.prestarEquipo y los préstamos vencidos, de prestamos.listarVencidos.
+ * prestar uno disponible a una persona con prestamos.prestarEquipo, el de apuntar la devolución de uno prestado con
+ * prestamos.devolverEquipo y los préstamos vencidos, de prestamos.listarVencidos.
  * Después de cada acción la tabla y los formularios se actualizan. Si la API falla, enseña su mensaje tal cual.
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
@@ -46,6 +47,11 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [prestado, setPrestado] = useState<Equipo | null>(null);
   const [errorPrestamo, setErrorPrestamo] = useState<string | null>(null);
   const [prestando, setPrestando] = useState(false);
+
+  const [aDevolver, setADevolver] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
+  const [errorDevolucion, setErrorDevolucion] = useState<string | null>(null);
+  const [devolviendo, setDevolviendo] = useState(false);
 
   const [vencidos, setVencidos] = useState<PrestamoVencido[] | null>(null);
   const [errorVencidos, setErrorVencidos] = useState<string | null>(null);
@@ -126,6 +132,29 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       });
   };
 
+  const devolver = () => {
+    setDevuelto(null);
+    if (!aDevolver) {
+      setErrorDevolucion("Elige el equipo prestado que te han devuelto.");
+      return;
+    }
+    setDevolviendo(true);
+    setErrorDevolucion(null);
+    void api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(aDevolver)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setDevuelto(equipo);
+        setADevolver(null);
+      })
+      .catch((motivo: unknown) => {
+        setErrorDevolucion(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setDevolviendo(false);
+        // La tabla y los formularios se actualizan siempre: el equipo devuelto pasa a poder prestarse.
+        void cargar();
+      });
+  };
+
   const filas: Fila[] =(equipos ?? []).map((e) => ({
     id: e.id,
     nombre: e.nombre,
@@ -137,6 +166,9 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
     .filter((e) => e.estado === "reservado")
     .map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }));
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible").map((e) => ({ id: e.id, texto: e.nombre }));
+  const prestados = (equipos ?? [])
+    .filter((e) => e.estado === "prestado")
+    .map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }));
 
   return (
     <section aria-labelledby="prestamos-mostrador">
@@ -169,6 +201,14 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
         </Aviso>
       )}
       {errorPrestamo && <Aviso tipo="error">{errorPrestamo}</Aviso>}
+      <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.devolverEquipo" alEnviar={devolver}>
+        <Selector etiqueta="Equipo prestado" nombre="id" opciones={prestados} valor={aDevolver} alCambiar={setADevolver} textoVacio="Elige un equipo prestado" />
+        <Boton variante="primario" enviar desactivado={devolviendo}>
+          Apuntar la devolución
+        </Boton>
+      </Formulario>
+      {devuelto && <Aviso tipo="exito">«{devuelto.nombre}» vuelve a estar disponible.</Aviso>}
+      {errorDevolucion && <Aviso tipo="error">{errorDevolucion}</Aviso>}
       {vencidos && (
         <Tabla
           etiqueta="Préstamos vencidos"

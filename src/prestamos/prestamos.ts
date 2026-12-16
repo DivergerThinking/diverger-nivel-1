@@ -4,6 +4,7 @@ import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
+export type EquipoDisponible = components["schemas"]["EquipoDisponible"];
 export type EquipoReservado = components["schemas"]["EquipoReservado"];
 export type EquipoPrestado = components["schemas"]["EquipoPrestado"];
 export type ErrorDePrestamos = components["schemas"]["Error"];
@@ -42,6 +43,7 @@ export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const NO_PRESTADO = "El equipo no está prestado";
 export const SOLO_IT = "Solo IT puede hacer esto.";
 export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
@@ -137,6 +139,35 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
       status: 200,
       cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: reserva.persona, devolucion: reserva.devolucion },
     };
+  });
+}
+
+export type ResultadoDevolucion =
+  | { status: 200; cuerpo: EquipoDisponible }
+  | { status: 404 | 409; cuerpo: ErrorDePrestamos };
+
+/**
+ * IT apunta la devolución de un equipo prestado, que vuelve a estar disponible, sin persona ni fecha de devolución: el
+ * préstamo queda devuelto y el equipo, sin préstamo activo. Comprueba que el equipo existe (404) y, en una transacción
+ * con su situación, que está prestado (409): dos devoluciones a la vez dan un 200 y un 409 (ADR 0002). El permiso de
+ * IT lo comprueba antes quien llama.
+ */
+export async function devolverEquipo(almacen: Almacen, equipoId: string): Promise<ResultadoDevolucion> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+  return almacen.transaccion<ResultadoDevolucion>(async (tx) => {
+    const situacion = await tx.obtener<Situacion>(SITUACIONES, equipo.id);
+    const prestamo = situacion?.prestamoActivo;
+    if (!situacion || !prestamo || prestamo.estado !== "prestado") return { status: 409, cuerpo: { error: NO_PRESTADO } };
+    tx.guardar(SITUACIONES, equipo.id, { ...situacion, prestamoActivo: null } satisfies Situacion);
+    tx.guardar(PRESTAMOS, idDelPrestamo(equipo.id, prestamo.numero), {
+      equipoId: equipo.id,
+      numero: prestamo.numero,
+      persona: prestamo.persona,
+      devolucion: prestamo.devolucion,
+      estado: "devuelto",
+    } satisfies DocumentoPrestamo);
+    return { status: 200, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "disponible" } };
   });
 }
 
