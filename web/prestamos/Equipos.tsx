@@ -3,7 +3,7 @@ import { api, type Sesion } from "../pantallas.js";
 import { Aviso, Boton, Campo, Formulario, Selector, Tabla, type Fila } from "../kit/index.js";
 
 /** Un equipo como lo da GET /api/equipos: disponible sin persona ni devolucion; reservado o prestado, con las dos. */
-interface Equipo {
+export interface Equipo {
   id: string;
   nombre: string;
   estado: "disponible" | "reservado" | "prestado";
