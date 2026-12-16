@@ -176,6 +176,127 @@ describe("pantalla Mostrador: entregar un equipo reservado (HU-PRE-02)", () => {
   });
 });
 
+const ANA = "ana.perez@empresa.com";
+const PRESTADO_A_ANA = { id: MONITOR, nombre: "Monitor 12", estado: "prestado", persona: ANA, devolucion: "2099-11-20" };
+
+/**
+ * Simula la API para el préstamo en el mostrador: GET /api/equipos da la lista, GET /api/prestamos/vencidos ninguno y
+ * el préstamo responde lo que diga `prestamo`; si sale bien, «Monitor 12» queda prestado a «ana.perez@empresa.com».
+ */
+function servidorDePrestamos(prestamo: () => Response) {
+  let lista: unknown[] = [DISPONIBLE, RESERVADO];
+  const fetch = vi.fn((ruta: string) => {
+    if (ruta === "/api/equipos") return Promise.resolve(respuesta(lista));
+    if (ruta === "/api/prestamos/vencidos") return Promise.resolve(respuesta([]));
+    const contestacion = prestamo();
+    if (contestacion.ok) lista = [PRESTADO_A_ANA, RESERVADO];
+    return Promise.resolve(contestacion);
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+const formularioDePrestamo = () => screen.getByRole("form", { name: "Prestar un equipo" });
+
+function selectorDelPrestamo(): HTMLSelectElement {
+  const selector = formularioDePrestamo().querySelector<HTMLSelectElement>('select[name="id"]');
+  if (!selector) throw new Error("No está el selector del equipo que se presta");
+  return selector;
+}
+
+async function elegirYPrestar(id: string | null, persona: string, devolucion: string) {
+  await filaDe("Monitor 12");
+  if (id) fireEvent.change(selectorDelPrestamo(), { target: { value: id } });
+  fireEvent.change(screen.getByLabelText("Persona"), { target: { value: persona } });
+  fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+  fireEvent.submit(formularioDePrestamo());
+}
+
+describe("pantalla Mostrador: prestar un equipo disponible (HU-PRE-03)", () => {
+  it("presta «Monitor 12» a «ana.perez@empresa.com» con el token de la sesión y la tabla lo enseña prestado a su nombre", async () => {
+    const fetch = servidorDePrestamos(() => respuesta(PRESTADO_A_ANA, 201));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYPrestar(MONITOR, ANA, "2099-11-20");
+    expect((await screen.findByRole("status")).textContent).toBe("«Monitor 12» queda prestado a ana.perez@empresa.com hasta el 2099-11-20.");
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${MONITOR}/prestamo`, {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-marta", "content-type": "application/json" },
+      body: JSON.stringify({ persona: ANA, devolucion: "2099-11-20" }),
+    });
+    await waitFor(() => {
+      const fila = within(screen.getByRole("grid", { name: "Equipos" })).getByText("Monitor 12").closest("[role=row]");
+      expect(fila?.textContent).toContain("prestado");
+      expect(fila?.textContent).toContain(ANA);
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("deja poner una fecha de devolución anterior a hoy", async () => {
+    const fetch = servidorDePrestamos(() => respuesta({ ...PRESTADO_A_ANA, devolucion: "2020-01-10" }, 201));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYPrestar(MONITOR, ANA, "2020-01-10");
+    expect((await screen.findByRole("status")).textContent).toBe("«Monitor 12» queda prestado a ana.perez@empresa.com hasta el 2020-01-10.");
+    expect(fetch.mock.calls.some(([ruta]) => ruta.endsWith("/prestamo"))).toBe(true);
+  });
+
+  it("solo ofrece los equipos disponibles y, después de prestarlo, ya no lo ofrece", async () => {
+    servidorDePrestamos(() => respuesta(PRESTADO_A_ANA, 201));
+    render(<Mostrador sesion={SESION} />);
+    await filaDe("Monitor 12");
+    await waitFor(() => {
+      const opciones = [...selectorDelPrestamo().options].map((o) => o.textContent);
+      expect(opciones).toContain("Monitor 12");
+      expect(opciones.some((o) => o.includes("Portátil 07"))).toBe(false);
+    });
+    await elegirYPrestar(MONITOR, ANA, "2099-11-20");
+    await screen.findByRole("status");
+    await waitFor(() => {
+      const opciones = [...selectorDelPrestamo().options].map((o) => o.textContent);
+      expect(opciones.some((o) => o.includes("Monitor 12"))).toBe(false);
+    });
+  });
+
+  it.each([
+    [400, "Faltan la persona o la fecha de devolución"],
+    [400, "La fecha de devolución no es válida"],
+    [409, "El equipo no está disponible"],
+    [404, "No existe el equipo"],
+    [403, "Solo IT puede hacer esto."],
+  ])("si la API responde %i, enseña «%s» tal cual", async (status, mensaje) => {
+    servidorDePrestamos(() => respuesta({ error: mensaje }, status));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYPrestar(MONITOR, ANA, "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("sin persona llama igual a la API, que dice lo que falta", async () => {
+    const fetch = servidorDePrestamos(() => respuesta({ error: "Faltan la persona o la fecha de devolución" }, 400));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYPrestar(MONITOR, "", "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("Faltan la persona o la fecha de devolución");
+    expect(fetch).toHaveBeenCalledWith(`/api/equipos/${MONITOR}/prestamo`, expect.objectContaining({ body: JSON.stringify({ persona: "", devolucion: "2099-11-20" }) }));
+  });
+
+  it("sin elegir equipo no llama a la API y pide que se elija uno", async () => {
+    const fetch = servidorDePrestamos(() => respuesta({}, 201));
+    render(<Mostrador sesion={SESION} />);
+    await elegirYPrestar(null, ANA, "2099-11-20");
+    expect((await screen.findByRole("alert")).textContent).toBe("Elige el equipo disponible que vas a prestar.");
+    expect(fetch.mock.calls.some(([ruta]) => ruta.endsWith("/prestamo"))).toBe(false);
+  });
+
+  it("lleva las marcas del contrato de pantallas en el formulario, su selector y sus campos", async () => {
+    servidorDePrestamos(() => respuesta({}, 201));
+    render(<Mostrador sesion={SESION} />);
+    await filaDe("Monitor 12");
+    expect(formularioDePrestamo().getAttribute("data-operacion")).toBe("prestamos.prestarEquipo");
+    expect(selectorDelPrestamo().getAttribute("name")).toBe("id");
+    expect(screen.getByLabelText("Persona").getAttribute("name")).toBe("persona");
+    expect(screen.getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+  });
+});
+
 describe("pantalla Mostrador: quién la ve", () => {
   const visible = pantallas.find((p) => p.id === "prestamos-mostrador")?.visible;
 

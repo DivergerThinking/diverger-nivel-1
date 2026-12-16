@@ -43,6 +43,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const SOLO_IT = "Solo IT puede hacer esto.";
+export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
 /** El id del documento de un préstamo: `<id del equipo>_<numero>`. */
 export const idDelPrestamo = (equipoId: string, numero: number) => `${equipoId}_${numero}`;
@@ -135,6 +136,52 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     return {
       status: 200,
       cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: reserva.persona, devolucion: reserva.devolucion },
+    };
+  });
+}
+
+/** Si el valor es un texto con algo más que espacios. */
+const tieneTexto = (valor: unknown): valor is string => typeof valor === "string" && valor.trim() !== "";
+
+/**
+ * La persona y la fecha de devolución de un préstamo en el mostrador, o el error que toca: faltan (sin cuerpo, o sin
+ * `persona` o `devolucion`, o vacías) o la fecha no es válida (no es texto o no es un día que existe). La fecha puede
+ * ser anterior a hoy: IT apunta a veces los préstamos con retraso.
+ */
+export function datosDelPrestamo(cuerpo: unknown): { persona: string; fecha: string } | { error: string } {
+  if (!cuerpo || typeof cuerpo !== "object" || Array.isArray(cuerpo)) return { error: FALTAN_PERSONA_O_FECHA };
+  const { persona, devolucion } = cuerpo as { persona?: unknown; devolucion?: unknown };
+  const faltaDevolucion = devolucion === undefined || devolucion === null || (typeof devolucion === "string" && !devolucion.trim());
+  if (!tieneTexto(persona) || faltaDevolucion) return { error: FALTAN_PERSONA_O_FECHA };
+  if (typeof devolucion !== "string" || !esFechaQueExiste(devolucion)) return { error: FECHA_NO_VALIDA };
+  return { persona: persona.trim(), fecha: devolucion };
+}
+
+export type ResultadoPrestamo =
+  | { status: 201; cuerpo: EquipoPrestado }
+  | { status: 400 | 404 | 409; cuerpo: ErrorDePrestamos };
+
+/**
+ * IT presta en el mostrador un equipo disponible a la persona del cuerpo hasta su fecha de devolución: es un préstamo
+ * nuevo, ya en estado prestado. Comprueba los datos (400), que el equipo existe (404) y, en una transacción con su
+ * situación, que está disponible (409): un préstamo y una solicitud a la vez del mismo equipo dan un 201 y un 409
+ * (ADR 0002). El permiso de IT lo comprueba antes quien llama.
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: unknown): Promise<ResultadoPrestamo> {
+  const datos = datosDelPrestamo(cuerpo);
+  if ("error" in datos) return { status: 400, cuerpo: { error: datos.error } };
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+  return almacen.transaccion<ResultadoPrestamo>(async (tx) => {
+    const situacion = await tx.obtener<Situacion>(SITUACIONES, equipo.id);
+    if (situacion?.prestamoActivo) return { status: 409, cuerpo: { error: NO_DISPONIBLE } };
+    const numero = (situacion?.ultimoNumero ?? 0) + 1;
+    const prestamoActivo: PrestamoActivo = { numero, persona: datos.persona, devolucion: datos.fecha, estado: "prestado" };
+    tx.guardar(SITUACIONES, equipo.id, { equipoId: equipo.id, ultimoNumero: numero, prestamoActivo } satisfies Situacion);
+    tx.guardar(PRESTAMOS, idDelPrestamo(equipo.id, numero), { equipoId: equipo.id, ...prestamoActivo } satisfies DocumentoPrestamo);
+    return {
+      status: 201,
+      cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: datos.persona, devolucion: datos.fecha },
     };
   });
 }

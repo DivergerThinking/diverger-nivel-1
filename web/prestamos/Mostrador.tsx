@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
-import { Aviso, Boton, Formulario, Selector, Tabla, type Fila } from "../kit/index.js";
+import { Aviso, Boton, Campo, Formulario, Selector, Tabla, type Fila } from "../kit/index.js";
 import type { Equipo } from "./Equipos.js";
 
 const COLUMNAS = [
@@ -28,9 +28,9 @@ const mensajeDe =(motivo: unknown) => (motivo instanceof Error ? motivo.message 
 
 /**
  * Pantalla «prestamos-mostrador» (spec/contextos/prestamos/pantallas.md), solo para IT: todos los equipos con su
- * estado, de prestamos.listarEquipos, el formulario para entregar uno reservado con prestamos.entregarEquipo y los
- * préstamos vencidos, de prestamos.listarVencidos.
- * Después de cada entrega la tabla y el formulario se actualizan. Si la API falla, enseña su mensaje tal cual.
+ * estado, de prestamos.listarEquipos, el formulario para entregar uno reservado con prestamos.entregarEquipo, el de
+ * prestar uno disponible a una persona con prestamos.prestarEquipo y los préstamos vencidos, de prestamos.listarVencidos.
+ * Después de cada acción la tabla y los formularios se actualizan. Si la API falla, enseña su mensaje tal cual.
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -39,6 +39,13 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [entregado, setEntregado] = useState<Equipo | null>(null);
   const [errorEntrega, setErrorEntrega] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+
+  const [aPrestar, setAPrestar] = useState<string | null>(null);
+  const [persona, setPersona] = useState("");
+  const [devolucion, setDevolucion] = useState("");
+  const [prestado, setPrestado] = useState<Equipo | null>(null);
+  const [errorPrestamo, setErrorPrestamo] = useState<string | null>(null);
+  const [prestando, setPrestando] = useState(false);
 
   const [vencidos, setVencidos] = useState<PrestamoVencido[] | null>(null);
   const [errorVencidos, setErrorVencidos] = useState<string | null>(null);
@@ -93,7 +100,33 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       });
   };
 
-  const filas: Fila[] = (equipos ?? []).map((e) => ({
+  const prestar = () => {
+    setPrestado(null);
+    if (!aPrestar) {
+      setErrorPrestamo("Elige el equipo disponible que vas a prestar.");
+      return;
+    }
+    setPrestando(true);
+    setErrorPrestamo(null);
+    // La persona y la fecha van como las escribe IT: si faltan o no valen, lo dice la API con su mensaje.
+    void api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(aPrestar)}/prestamo`, { metodo: "POST", cuerpo: { persona, devolucion } })
+      .then((equipo) => {
+        setPrestado(equipo);
+        setAPrestar(null);
+        setPersona("");
+        setDevolucion("");
+      })
+      .catch((motivo: unknown) => {
+        setErrorPrestamo(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setPrestando(false);
+        // La tabla y los formularios se actualizan siempre: si alguien lo ha pedido antes, se ve.
+        void cargar();
+      });
+  };
+
+  const filas: Fila[] =(equipos ?? []).map((e) => ({
     id: e.id,
     nombre: e.nombre,
     estado: e.estado,
@@ -103,6 +136,7 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const reservados = (equipos ?? [])
     .filter((e) => e.estado === "reservado")
     .map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }));
+  const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible").map((e) => ({ id: e.id, texto: e.nombre }));
 
   return (
     <section aria-labelledby="prestamos-mostrador">
@@ -121,6 +155,20 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
         </Aviso>
       )}
       {errorEntrega && <Aviso tipo="error">{errorEntrega}</Aviso>}
+      <Formulario etiqueta="Prestar un equipo" operacion="prestamos.prestarEquipo" alEnviar={prestar}>
+        <Selector etiqueta="Equipo disponible" nombre="id" opciones={disponibles} valor={aPrestar} alCambiar={setAPrestar} textoVacio="Elige un equipo disponible" />
+        <Campo etiqueta="Persona" nombre="persona" tipo="email" valor={persona} alCambiar={setPersona} descripcion="El correo de quien se lleva el equipo." />
+        <Campo etiqueta="Fecha de devolución" nombre="devolucion" tipo="date" valor={devolucion} alCambiar={setDevolucion} descripcion="Puede ser anterior a hoy." />
+        <Boton variante="primario" enviar desactivado={prestando}>
+          Prestar
+        </Boton>
+      </Formulario>
+      {prestado && (
+        <Aviso tipo="exito">
+          «{prestado.nombre}» queda prestado a {prestado.persona} hasta el {prestado.devolucion}.
+        </Aviso>
+      )}
+      {errorPrestamo && <Aviso tipo="error">{errorPrestamo}</Aviso>}
       {vencidos && (
         <Tabla
           etiqueta="Préstamos vencidos"
