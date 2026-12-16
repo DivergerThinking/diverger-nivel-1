@@ -5,6 +5,7 @@ import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
 export type EquipoReservado = components["schemas"]["EquipoReservado"];
+export type EquipoPrestado = components["schemas"]["EquipoPrestado"];
 export type ErrorDePrestamos = components["schemas"]["Error"];
 
 /** El préstamo activo de un equipo, guardado en su situación. */
@@ -40,6 +41,8 @@ export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
+export const NO_RESERVADO = "El equipo no está reservado";
+export const SOLO_IT = "Solo IT puede hacer esto.";
 
 /** El id del documento de un préstamo: `<id del equipo>_<numero>`. */
 export const idDelPrestamo = (equipoId: string, numero: number) => `${equipoId}_${numero}`;
@@ -106,6 +109,32 @@ export async function solicitarEquipo(
     return {
       status: 201,
       cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion: devolucion.fecha },
+    };
+  });
+}
+
+export type ResultadoEntrega =
+  | { status: 200; cuerpo: EquipoPrestado }
+  | { status: 404 | 409; cuerpo: ErrorDePrestamos };
+
+/**
+ * IT entrega un equipo reservado, que pasa a prestado con la misma persona y fecha de devolución: es el mismo préstamo,
+ * que cambia de estado. Comprueba que el equipo existe (404) y, en una transacción con su situación, que está reservado
+ * (409): dos entregas a la vez dan un 200 y un 409 (ADR 0002). El permiso de IT lo comprueba antes quien llama.
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<ResultadoEntrega> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+  return almacen.transaccion<ResultadoEntrega>(async (tx) => {
+    const situacion = await tx.obtener<Situacion>(SITUACIONES, equipo.id);
+    const reserva = situacion?.prestamoActivo;
+    if (!situacion || !reserva || reserva.estado !== "reservado") return { status: 409, cuerpo: { error: NO_RESERVADO } };
+    const prestamoActivo: PrestamoActivo = { ...reserva, estado: "prestado" };
+    tx.guardar(SITUACIONES, equipo.id, { ...situacion, prestamoActivo } satisfies Situacion);
+    tx.guardar(PRESTAMOS, idDelPrestamo(equipo.id, reserva.numero), { equipoId: equipo.id, ...prestamoActivo } satisfies DocumentoPrestamo);
+    return {
+      status: 200,
+      cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: reserva.persona, devolucion: reserva.devolucion },
     };
   });
 }
