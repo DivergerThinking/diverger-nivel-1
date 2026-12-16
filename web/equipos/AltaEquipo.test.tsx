@@ -42,6 +42,20 @@ describe("pantalla AltaEquipo", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("otra cuenta de IT da de alta «Monitor 12» con el token de su sesión y ve el equipo disponible", async () => {
+    const pablo: Sesion = { token: "token-de-pablo", persona: { email: "pablo.gil@empresa.com", nombre: "Pablo" } };
+    const fetch = apiDeIT(() => respuesta({ id: "0b6f2c1e-3d4a-4b5c-9d8e-7f6a5b4c3d2e", nombre: "Monitor 12", estado: "disponible" }, 201));
+    vi.stubGlobal("fetch", fetch);
+    render(<AltaEquipo sesion={pablo} />);
+    darDeAlta("Monitor 12");
+    await screen.findByText("Equipo «Monitor 12» dado de alta, en estado disponible.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-pablo", "content-type": "application/json" },
+      body: JSON.stringify({ nombre: "Monitor 12" }),
+    });
+  });
+
   it("al abrirse comprueba con los préstamos vencidos, con el token de la sesión, que la persona es de IT", async () => {
     const fetch = apiDeIT(() => respuesta({}, 500));
     vi.stubGlobal("fetch", fetch);

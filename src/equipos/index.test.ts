@@ -101,6 +101,28 @@ describe("POST /api/equipos", () => {
     expect(respuesta.statusCode).toBe(201);
   });
 
+  it("HU-ACC-02: con varias cuentas en CORREOS_IT, la segunda da de alta «Monitor 12»: 201 disponible", async () => {
+    vi.stubEnv("CORREOS_IT", "marta.ruiz@empresa.com,pablo.gil@empresa.com");
+    const respuesta = await alta("pablo.gil@empresa.com", { nombre: "Monitor 12" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toMatchObject({ nombre: "Monitor 12", estado: "disponible" });
+  });
+
+  it("HU-ACC-02: «Marta.Ruiz@empresa.com» en CORREOS_IT deja a «marta.ruiz@empresa.com» dar de alta «Proyector 03»", async () => {
+    vi.stubEnv("CORREOS_IT", "Marta.Ruiz@empresa.com");
+    const respuesta = await alta("marta.ruiz@empresa.com", { nombre: "Proyector 03" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toMatchObject({ nombre: "Proyector 03", estado: "disponible" });
+  });
+
+  it("HU-ACC-02: una cuenta fuera de CORREOS_IT da de alta «Portátil 08»: 403 y no aparece en la lista", async () => {
+    vi.stubEnv("CORREOS_IT", "marta.ruiz@empresa.com");
+    const respuesta = await alta(LUIS, { nombre: "Portátil 08" });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await listarEquipos(almacen)).map((e) => e.nombre)).not.toContain("Portátil 08");
+  });
+
   it("sin CORREOS_IT nadie es de IT", async () => {
     vi.stubEnv("CORREOS_IT", "");
     const respuesta = await alta(MARTA, { nombre: "Monitor 12" });
