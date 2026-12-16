@@ -1,9 +1,11 @@
 // Lógica interna del contexto «prestamos»: los demás contextos no pueden importar este fichero.
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
+export type EquipoReservado = components["schemas"]["EquipoReservado"];
+export type ErrorDePrestamos = components["schemas"]["Error"];
 
 /** El préstamo activo de un equipo, guardado en su situación. */
 export interface PrestamoActivo {
@@ -20,9 +22,93 @@ export interface Situacion {
   prestamoActivo: PrestamoActivo | null;
 }
 
+/** Un préstamo de un equipo, con su número dentro del equipo (empieza en 1). */
+export interface DocumentoPrestamo {
+  equipoId: string;
+  numero: number;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+}
+
 export const SITUACIONES = "prestamos_situaciones";
+export const PRESTAMOS = "prestamos_prestamos";
 
 export const SIN_SESION = "Inicia sesión con Google.";
+export const FALTA_LA_FECHA = "Falta la fecha de devolución";
+export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
+export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
+
+/** El id del documento de un préstamo: `<id del equipo>_<numero>`. */
+export const idDelPrestamo = (equipoId: string, numero: number) => `${equipoId}_${numero}`;
+
+/** El día de ese instante en Madrid, como texto AAAA-MM-DD. */
+export function hoyEnMadrid(ahora: Date): string {
+  const partes = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(ahora);
+  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value ?? "";
+  return `${parte("year")}-${parte("month")}-${parte("day")}`;
+}
+
+/** Si el texto es AAAA-MM-DD de un día que existe: «2026-02-30» no lo es. */
+export function esFechaQueExiste(texto: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+/**
+ * La fecha de devolución de una solicitud, o el error que toca, en este orden: falta (sin cuerpo, sin `devolucion` o
+ * vacía), no es válida (no es texto o no es un día que existe) o ya ha pasado (anterior a hoy; la de hoy vale).
+ */
+export function devolucionDeLaSolicitud(cuerpo: unknown, hoy: string): { fecha: string } | { error: string } {
+  if (!cuerpo || typeof cuerpo !== "object" || Array.isArray(cuerpo)) return { error: FALTA_LA_FECHA };
+  const devolucion = (cuerpo as { devolucion?: unknown }).devolucion;
+  if (devolucion === undefined || devolucion === null || (typeof devolucion === "string" && !devolucion.trim())) {
+    return { error: FALTA_LA_FECHA };
+  }
+  if (typeof devolucion !== "string" || !esFechaQueExiste(devolucion)) return { error: FECHA_NO_VALIDA };
+  // Las dos son AAAA-MM-DD: compararlas como texto es compararlas como fechas.
+  if (devolucion < hoy) return { error: FECHA_PASADA };
+  return { fecha: devolucion };
+}
+
+export type ResultadoSolicitud =
+  | { status: 201; cuerpo: EquipoReservado }
+  | { status: 400 | 404 | 409; cuerpo: ErrorDePrestamos };
+
+/**
+ * La persona de la sesión pide un equipo disponible, que queda reservado a su nombre hasta la fecha de devolución.
+ * Comprueba los datos (400), que el equipo existe (404) y, en una transacción con su situación, que está disponible
+ * (409): dos solicitudes a la vez del mismo equipo dan un 201 y un 409 (ADR 0002). `hoy` es el día en Madrid.
+ */
+export async function solicitarEquipo(
+  almacen: Almacen,
+  equipoId: string,
+  persona: string,
+  cuerpo: unknown,
+  hoy: string,
+): Promise<ResultadoSolicitud> {
+  const devolucion = devolucionDeLaSolicitud(cuerpo, hoy);
+  if ("error" in devolucion) return { status: 400, cuerpo: { error: devolucion.error } };
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+  return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
+    const situacion = await tx.obtener<Situacion>(SITUACIONES, equipo.id);
+    if (situacion?.prestamoActivo) return { status: 409, cuerpo: { error: NO_DISPONIBLE } };
+    const numero = (situacion?.ultimoNumero ?? 0) + 1;
+    const prestamoActivo: PrestamoActivo = { numero, persona, devolucion: devolucion.fecha, estado: "reservado" };
+    tx.guardar(SITUACIONES, equipo.id, { equipoId: equipo.id, ultimoNumero: numero, prestamoActivo } satisfies Situacion);
+    tx.guardar(PRESTAMOS, idDelPrestamo(equipo.id, numero), { equipoId: equipo.id, ...prestamoActivo } satisfies DocumentoPrestamo);
+    return {
+      status: 201,
+      cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion: devolucion.fecha },
+    };
+  });
+}
 
 /** El equipo con su estado: disponible sin préstamo activo, sin `persona` ni `devolucion`; si no, los del préstamo. */
 export function equipoConEstado(equipo: { id: string; nombre: string }, situacion: Situacion | undefined): Equipo {
