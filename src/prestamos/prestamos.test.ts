@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import {
   SITUACIONES,
+  datosDelPrestamo,
   devolucionDeLaSolicitud,
   entregarEquipo,
   equipoConEstado,
   esFechaQueExiste,
   hoyEnMadrid,
   listarEquiposConEstado,
+  prestarEquipo,
   solicitarEquipo,
   type Situacion,
 } from "./prestamos.js";
@@ -117,5 +119,55 @@ describe("entregarEquipo", () => {
 
   it("un id que no tiene forma de id de equipo da 404 «No existe el equipo»", async () => {
     expect(await entregarEquipo(almacenEnMemoria(), "no-existe")).toEqual({ status: 404, cuerpo: { error: "No existe el equipo" } });
+  });
+});
+
+describe("datosDelPrestamo", () => {
+  const ANA = "ana.perez@empresa.com";
+
+  it("sin cuerpo, sin persona o sin devolucion, o con alguna vacía, «Faltan la persona o la fecha de devolución»", () => {
+    for (const cuerpo of [
+      undefined,
+      null,
+      "texto",
+      [],
+      {},
+      { devolucion: "2099-11-20" },
+      { persona: ANA },
+      { persona: "", devolucion: "2099-11-20" },
+      { persona: "  ", devolucion: "2099-11-20" },
+      { persona: 7, devolucion: "2099-11-20" },
+      { persona: ANA, devolucion: "" },
+      { persona: ANA, devolucion: null },
+    ]) {
+      expect(datosDelPrestamo(cuerpo)).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+    }
+  });
+
+  it("con un día que no existe o que no es texto, «La fecha de devolución no es válida»", () => {
+    expect(datosDelPrestamo({ persona: ANA, devolucion: "2026-02-30" })).toEqual({ error: "La fecha de devolución no es válida" });
+    expect(datosDelPrestamo({ persona: ANA, devolucion: 20991120 })).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("vale una fecha futura y también una anterior a hoy", () => {
+    expect(datosDelPrestamo({ persona: ANA, devolucion: "2099-11-20" })).toEqual({ persona: ANA, fecha: "2099-11-20" });
+    expect(datosDelPrestamo({ persona: ANA, devolucion: "2020-01-10" })).toEqual({ persona: ANA, fecha: "2020-01-10" });
+  });
+
+  it("quita los espacios del principio y del final de la persona", () => {
+    expect(datosDelPrestamo({ persona: ` ${ANA} `, devolucion: "2099-11-20" })).toEqual({ persona: ANA, fecha: "2099-11-20" });
+  });
+});
+
+// Los casos con equipos dados de alta están en index.test.ts, que los da de alta con las rutas de equipos.
+describe("prestarEquipo", () => {
+  it("comprueba los datos antes que el equipo: un id que no existe sin persona da 400", async () => {
+    const resultado = await prestarEquipo(almacenEnMemoria(), "no-existe", { devolucion: "2099-11-20" });
+    expect(resultado).toEqual({ status: 400, cuerpo: { error: "Faltan la persona o la fecha de devolución" } });
+  });
+
+  it("HU-PRE-03: un equipo que no existe da 404 «No existe el equipo»", async () => {
+    const resultado = await prestarEquipo(almacenEnMemoria(), "no-existe", { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    expect(resultado).toEqual({ status: 404, cuerpo: { error: "No existe el equipo" } });
   });
 });

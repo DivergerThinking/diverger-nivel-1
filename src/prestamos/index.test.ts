@@ -346,3 +346,173 @@ describe("POST /api/equipos/{id}/entrega", () => {
     expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
   });
 });
+
+function prestar(id: string, correo: string | undefined, payload?: string | object, cabeceras: Record<string, string> = {}) {
+  return app.inject({
+    method: "POST",
+    url: `/api/equipos/${id}/prestamo`,
+    headers: { ...(correo ? { "x-correo": correo } : {}), ...cabeceras },
+    ...(payload !== undefined ? { payload } : {}),
+  });
+}
+
+describe("POST /api/equipos/{id}/prestamo", () => {
+  const FALTAN = { error: "Faltan la persona o la fecha de devolución" };
+
+  it("HU-PRE-03 criterio 1: presta «Portátil 07» a «ana.perez@empresa.com» hasta el 2099-11-20 y queda prestado a su nombre", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" });
+    expect(await almacen.obtener<DocumentoPrestamo>(PRESTAMOS, `${id}_1`)).toEqual({
+      equipoId: id,
+      numero: 1,
+      persona: ANA,
+      devolucion: "2099-11-20",
+      estado: "prestado",
+    });
+  });
+
+  it("HU-PRE-03 criterio 2: con la devolución 2020-01-10, anterior a hoy, «Monitor 12» queda prestado", async () => {
+    const id = await alta("Monitor 12");
+    const respuesta = await prestar(id, MARTA, { persona: ANA, devolucion: "2020-01-10" });
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toMatchObject({ estado: "prestado", devolucion: "2020-01-10" });
+  });
+
+  it("HU-PRE-03 criterio 3: el empleado ve «Proyector 03» prestado a «ana.perez@empresa.com» hasta el 2099-12-01", async () => {
+    const id = await alta("Proyector 03");
+    expect((await prestar(id, MARTA, { persona: ANA, devolucion: "2099-12-01" })).statusCode).toBe(201);
+    const respuesta = await lista(LUIS);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id, nombre: "Proyector 03", estado: "prestado", persona: ANA, devolucion: "2099-12-01" }]);
+  });
+
+  it("HU-PRE-03 criterio 4: una solicitud y un préstamo a la vez; uno recibe 201 y el otro 409, y queda a nombre de una sola persona", async () => {
+    const id = await alta("Proyector 03");
+    const [solicitud, prestamo] = await Promise.all([
+      pedir(id, LUIS, { devolucion: "2099-11-20" }),
+      prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" }),
+    ]);
+    expect([solicitud.statusCode, prestamo.statusCode].sort((a, b) => a - b)).toEqual([201, 409]);
+    const perdedora = solicitud.statusCode === 409 ? solicitud : prestamo;
+    expect(perdedora.json()).toEqual({ error: "El equipo no está disponible" });
+    const esperado = solicitud.statusCode === 201 ? { estado: "reservado", persona: LUIS } : { estado: "prestado", persona: ANA };
+    expect(await estadoDe(id)).toMatchObject(esperado);
+    expect(await almacen.obtener(PRESTAMOS, `${id}_2`)).toBeUndefined();
+  });
+
+  it("dos préstamos a la vez del mismo equipo: uno recibe 201 y el otro 409", async () => {
+    const id = await alta("Portátil 07");
+    const respuestas = await Promise.all([
+      prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" }),
+      prestar(id, MARTA, { persona: LUIS, devolucion: "2099-11-20" }),
+    ]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("HU-PRE-03 criterio 5: «Portátil 07» reservado por «luis.gomez@empresa.com» da 409 y la reserva sigue a su nombre", async () => {
+    const id = await alta("Portátil 07");
+    expect((await pedir(id, LUIS, { devolucion: "2099-11-20" })).statusCode).toBe(201);
+    const respuesta = await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await estadoDe(id)).toMatchObject({ estado: "reservado", persona: LUIS });
+  });
+
+  it("un equipo ya prestado tampoco se puede prestar: 409 «El equipo no está disponible»", async () => {
+    const id = await alta("Portátil 07");
+    expect((await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" })).statusCode).toBe(201);
+    const respuesta = await prestar(id, MARTA, { persona: LUIS, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await estadoDe(id)).toMatchObject({ estado: "prestado", persona: ANA });
+  });
+
+  it("un equipo devuelto se puede volver a prestar, con el siguiente número de préstamo", async () => {
+    const id = await alta("Portátil 07");
+    await almacen.guardar(SITUACIONES, id, { equipoId: id, ultimoNumero: 2, prestamoActivo: null } satisfies Situacion);
+    expect((await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" })).statusCode).toBe(201);
+    expect(await almacen.obtener<Situacion>(SITUACIONES, id)).toEqual({
+      equipoId: id,
+      ultimoNumero: 3,
+      prestamoActivo: { numero: 3, persona: ANA, devolucion: "2099-11-20", estado: "prestado" },
+    });
+  });
+
+  it("HU-PRE-03 criterio 6: sin persona da 400 «Faltan la persona o la fecha de devolución» y sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await prestar(id, MARTA, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual(FALTAN);
+    expect(await estadoDe(id)).toEqual({ id, nombre: "Portátil 07", estado: "disponible" });
+  });
+
+  it("HU-PRE-03 criterio 7: sin fecha de devolución da 400 «Faltan la persona o la fecha de devolución» y sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await prestar(id, MARTA, { persona: ANA });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual(FALTAN);
+    expect(await estadoDe(id)).toEqual({ id, nombre: "Portátil 07", estado: "disponible" });
+  });
+
+  it("sin cuerpo, con uno vacío que dice ser JSON o con JSON mal formado, también «Faltan la persona o la fecha de devolución»", async () => {
+    const id = await alta("Portátil 07");
+    for (const respuesta of [
+      await prestar(id, MARTA),
+      await prestar(id, MARTA, "", { "content-type": "application/json" }),
+      await prestar(id, MARTA, "{no es json", { "content-type": "application/json" }),
+    ]) {
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json()).toEqual(FALTAN);
+    }
+    expect(await estadoDe(id)).toMatchObject({ estado: "disponible" });
+  });
+
+  it("HU-PRE-03 criterio 8: con la devolución 2026-02-30 da 400 «La fecha de devolución no es válida» y sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await prestar(id, MARTA, { persona: ANA, devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+    expect(await estadoDe(id)).toMatchObject({ estado: "disponible" });
+  });
+
+  it("HU-PRE-03 criterio 9: el equipo «no-existe» da 404 «No existe el equipo»", async () => {
+    const respuesta = await prestar("no-existe", MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("HU-PRE-03 criterio 10: el empleado «luis.gomez@empresa.com» recibe 403 «Solo IT puede hacer esto.» y sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await prestar(id, LUIS, { persona: ANA, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await estadoDe(id)).toEqual({ id, nombre: "Portátil 07", estado: "disponible" });
+  });
+
+  it("el permiso va antes que los datos y el equipo: quien no es de IT recibe 403 sin datos, con uno mal formado o con un equipo que no existe", async () => {
+    const id = await alta("Portátil 07");
+    for (const respuesta of [
+      await prestar(id, LUIS, {}),
+      await prestar(id, LUIS, "{no es json", { "content-type": "application/json" }),
+      await prestar("no-existe", LUIS, { persona: ANA, devolucion: "2099-11-20" }),
+    ]) {
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    }
+  });
+
+  it("sin sesión iniciada da 401 «Inicia sesión con Google.» y sigue disponible", async () => {
+    const id = await alta("Portátil 07");
+    for (const respuesta of [
+      await prestar(id, undefined, { persona: ANA, devolucion: "2099-11-20" }),
+      await prestar(id, undefined, "{no es json", { "content-type": "application/json" }),
+    ]) {
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    }
+    expect(await estadoDe(id)).toMatchObject({ estado: "disponible" });
+  });
+});

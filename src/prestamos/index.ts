@@ -3,10 +3,21 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { Almacen, OpcionesContexto } from "../../lib/datos.js";
 import { esDeIT } from "../equipos/index.js";
-import { FALTA_LA_FECHA, SIN_SESION, SOLO_IT, entregarEquipo, hoyEnMadrid, listarEquiposConEstado, solicitarEquipo } from "./prestamos.js";
+import {
+  FALTAN_PERSONA_O_FECHA,
+  FALTA_LA_FECHA,
+  SIN_SESION,
+  SOLO_IT,
+  entregarEquipo,
+  hoyEnMadrid,
+  listarEquiposConEstado,
+  prestarEquipo,
+  solicitarEquipo,
+} from "./prestamos.js";
 
 const RUTA_SOLICITUD = "/api/equipos/:id/solicitud";
 const RUTA_ENTREGA = "/api/equipos/:id/entrega";
+const RUTA_PRESTAMO = "/api/equipos/:id/prestamo";
 
 /** Si el error es de Fastify al leer el cuerpo: vacío, JSON mal formado o un tipo de contenido que no es JSON. */
 function esErrorDelCuerpo(error: unknown): boolean {
@@ -35,6 +46,12 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     if (!esErrorDelCuerpo(error)) return reply.send(error);
     // La entrega no lee el cuerpo: funciona igual aunque no sea un objeto JSON.
     if (request.routeOptions.url === RUTA_ENTREGA) return responderEntrega(almacen, request, reply);
+    // En el préstamo en el mostrador, un cuerpo que no es un objeto JSON cuenta como datos que faltan, después del permiso.
+    if (request.routeOptions.url === RUTA_PRESTAMO) {
+      if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+      if (!esDeIT(request.persona.email)) return reply.code(403).send({ error: SOLO_IT });
+      return reply.code(400).send({ error: FALTAN_PERSONA_O_FECHA });
+    }
     // En la solicitud, un cuerpo que no es un objeto JSON cuenta como una fecha de devolución que falta.
     if (request.routeOptions.url !== RUTA_SOLICITUD) return reply.send(error);
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
@@ -55,5 +72,13 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
   });
 
   app.post(RUTA_ENTREGA, (request, reply) => responderEntrega(almacen, request, reply));
+
+  app.post<{ Params: { id: string } }>(RUTA_PRESTAMO, async (request, reply) => {
+    if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+    // El permiso va antes que todo lo demás (ADR 0004).
+    if (!esDeIT(request.persona.email)) return reply.code(403).send({ error: SOLO_IT });
+    const resultado = await prestarEquipo(almacen, request.params.id, request.body);
+    return reply.code(resultado.status).send(resultado.cuerpo);
+  });
   return Promise.resolve();
 };
