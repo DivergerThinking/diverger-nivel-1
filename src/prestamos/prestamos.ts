@@ -9,6 +9,7 @@ export type EquipoReservado = components["schemas"]["EquipoReservado"];
 export type EquipoPrestado = components["schemas"]["EquipoPrestado"];
 export type ErrorDePrestamos = components["schemas"]["Error"];
 export type PrestamoVencido = components["schemas"]["PrestamoVencido"];
+export type Prestamo = components["schemas"]["Prestamo"];
 
 /** El préstamo activo de un equipo, guardado en su situación. */
 export interface PrestamoActivo {
@@ -242,6 +243,24 @@ export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Pre
     vencidos.push({ id: situacion.equipoId, nombre, persona: activo.persona, devolucion: activo.devolucion });
   }
   return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+export type ResultadoHistorial = { status: 200; cuerpo: Prestamo[] } | { status: 404; cuerpo: ErrorDePrestamos };
+
+/**
+ * Los préstamos de un equipo, del más reciente al más antiguo por su número, con su persona, su devolución y su
+ * estado. Una solicitud y su entrega son un solo préstamo: el mismo documento, que cambia de estado. Comprueba que el
+ * equipo existe (404). El permiso de IT lo comprueba antes quien llama.
+ */
+export async function obtenerHistorial(almacen: Almacen, equipoId: string): Promise<ResultadoHistorial> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+  const prestamos = await almacen.listar<DocumentoPrestamo>(PRESTAMOS);
+  const historial = prestamos
+    .filter((p) => p.equipoId === equipo.id)
+    .sort((a, b) => b.numero - a.numero)
+    .map((p) => ({ persona: p.persona, devolucion: p.devolucion, estado: p.estado }));
+  return { status: 200, cuerpo: historial };
 }
 
 /**

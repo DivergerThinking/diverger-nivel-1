@@ -13,6 +13,7 @@ import {
   hoyEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   solicitarEquipo,
 } from "./prestamos.js";
@@ -34,7 +35,7 @@ function idDeLaRuta(request: FastifyRequest): string {
   return typeof params?.id === "string" ? params.id : "";
 }
 
-/** Una operación de IT sobre un equipo que no lee el cuerpo, como la entrega o la devolución. */
+/** Una operación de IT sobre un equipo que no lee el cuerpo, como la entrega, la devolución o el historial. */
 type OperacionSinCuerpo = (almacen: Almacen, equipoId: string) => Promise<{ status: number; cuerpo: unknown }>;
 
 /** Sin sesión 401, sin ser de IT 403 y, si no, lo que responda la operación. No lee el cuerpo. */
@@ -87,6 +88,8 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     if (!esDeIT(request.persona.email)) return reply.code(403).send({ error: SOLO_IT });
     return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid(new Date())));
   });
+
+  app.get("/api/equipos/:id/historial", (request, reply) => responderSinCuerpo(obtenerHistorial, almacen, request, reply));
 
   app.post<{ Params: { id: string } }>(RUTA_SOLICITUD, async (request, reply) => {
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
