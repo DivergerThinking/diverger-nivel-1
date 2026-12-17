@@ -639,6 +639,83 @@ describe("POST /api/equipos/{id}/devolucion", () => {
   });
 });
 
+function historial(id: string, correo?: string) {
+  return app.inject({ method: "GET", url: `/api/equipos/${id}/historial`, headers: correo ? { "x-correo": correo } : {} });
+}
+
+describe("GET /api/equipos/{id}/historial", () => {
+  it("HU-SEG-02 criterio 1: «Portátil 07» da primero la reserva de «luis.gomez@empresa.com» y después el préstamo devuelto de «ana.perez@empresa.com»", async () => {
+    const id = await alta("Portátil 07");
+    expect((await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" })).statusCode).toBe(201);
+    expect((await devolver(id, MARTA)).statusCode).toBe(200);
+    expect((await pedir(id, LUIS, { devolucion: "2099-12-01" })).statusCode).toBe(201);
+    const respuesta = await historial(id, MARTA);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: LUIS, devolucion: "2099-12-01", estado: "reservado" },
+      { persona: ANA, devolucion: "2099-11-20", estado: "devuelto" },
+    ]);
+  });
+
+  it("HU-SEG-02 criterio 2: «Monitor 12», entregado a «luis.gomez@empresa.com» tras su solicitud, da un solo préstamo prestado", async () => {
+    const id = await alta("Monitor 12");
+    expect((await pedir(id, LUIS, { devolucion: "2099-11-20" })).statusCode).toBe(201);
+    expect((await entregar(id, MARTA)).statusCode).toBe(200);
+    const respuesta = await historial(id, MARTA);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ persona: LUIS, devolucion: "2099-11-20", estado: "prestado" }]);
+  });
+
+  it("HU-SEG-02 criterio 3: el equipo «no-existe» da 404 «No existe el equipo»", async () => {
+    const respuesta = await historial("no-existe", MARTA);
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("HU-SEG-02 criterio 4: el empleado «luis.gomez@empresa.com» recibe 403 «Solo IT puede hacer esto.» y no ve ningún préstamo", async () => {
+    const id = await alta("Portátil 07");
+    await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    const respuesta = await historial(id, LUIS);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(respuesta.body).not.toContain(ANA);
+  });
+
+  it("un equipo sin préstamos da una lista vacía, y no se mezclan los préstamos de otros equipos", async () => {
+    const portatil = await alta("Portátil 07");
+    const monitor = await alta("Monitor 12");
+    await prestar(monitor, MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    const respuesta = await historial(portatil, MARTA);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("va del préstamo más reciente al más antiguo por su número, también con más de nueve", async () => {
+    const id = await alta("Portátil 07");
+    for (let numero = 1; numero <= 11; numero++) {
+      expect((await prestar(id, MARTA, { persona: `persona${numero}@empresa.com`, devolucion: "2099-11-20" })).statusCode).toBe(201);
+      if (numero < 11) expect((await devolver(id, MARTA)).statusCode).toBe(200);
+    }
+    const personas = (await historial(id, MARTA)).json<{ persona: string }[]>().map((p) => p.persona);
+    expect(personas).toEqual(Array.from({ length: 11 }, (_, i) => `persona${11 - i}@empresa.com`));
+  });
+
+  it("el permiso va antes que el equipo: quien no es de IT recibe 403 también con un equipo que no existe", async () => {
+    const respuesta = await historial("no-existe", LUIS);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin sesión iniciada da 401 «Inicia sesión con Google.» y ningún préstamo", async () => {
+    const id = await alta("Portátil 07");
+    await prestar(id, MARTA, { persona: ANA, devolucion: "2099-11-20" });
+    const respuesta = await historial(id);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect(respuesta.body).not.toContain(ANA);
+  });
+});
+
 function vencidos(correo?: string) {
   return app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: correo ? { "x-correo": correo } : {} });
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { almacenEnMemoria } from "../../lib/datos.js";
 import {
+  PRESTAMOS,
   SITUACIONES,
   datosDelPrestamo,
   devolucionDeLaSolicitud,
@@ -11,8 +12,10 @@ import {
   hoyEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   solicitarEquipo,
+  type DocumentoPrestamo,
   type Situacion,
 } from "./prestamos.js";
 
@@ -153,6 +156,25 @@ describe("devolverEquipo", () => {
 
   it("un id que no tiene forma de id de equipo da 404 «No existe el equipo»", async () => {
     expect(await devolverEquipo(almacenEnMemoria(), "no-existe")).toEqual({ status: 404, cuerpo: { error: "No existe el equipo" } });
+  });
+});
+
+// Los casos con equipos dados de alta están en index.test.ts, que los da de alta con las rutas de equipos.
+describe("obtenerHistorial", () => {
+  it("HU-SEG-02: un equipo que no existe da 404 «No existe el equipo», aunque tenga préstamos guardados", async () => {
+    const almacen = almacenEnMemoria();
+    await almacen.guardar(PRESTAMOS, `${EQUIPO.id}_1`, {
+      equipoId: EQUIPO.id,
+      numero: 1,
+      persona: "ana.perez@empresa.com",
+      devolucion: "2099-11-20",
+      estado: "devuelto",
+    } satisfies DocumentoPrestamo);
+    expect(await obtenerHistorial(almacen, EQUIPO.id)).toEqual({ status: 404, cuerpo: { error: "No existe el equipo" } });
+  });
+
+  it("un id que no tiene forma de id de equipo da 404 «No existe el equipo»", async () => {
+    expect(await obtenerHistorial(almacenEnMemoria(), "no-existe")).toEqual({ status: 404, cuerpo: { error: "No existe el equipo" } });
   });
 });
 
