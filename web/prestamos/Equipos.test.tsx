@@ -52,6 +52,20 @@ describe("pantalla Equipos (HU-ACC-01)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
   });
 
+  it("enseña el «Portátil 07» disponible sin persona ni fecha de devolución (HU-INV-02)", async () => {
+    simularApi(respuesta([
+      { id: "e1", nombre: "Portátil 07", estado: "disponible" },
+      { id: "e2", nombre: "Proyector 02", estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2099-11-20" },
+    ]));
+    render(<Equipos sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    const portatil = (await within(tabla).findByText("Portátil 07")).closest<HTMLElement>('[role="row"]');
+    const proyector = within(tabla).getByText("Proyector 02").closest<HTMLElement>('[role="row"]');
+    if (!portatil || !proyector) throw new Error("No están las filas de los equipos");
+    expect(within(portatil).getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["disponible", "", ""]);
+    expect(within(proyector).getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["prestado", "luis.gil@empresa.com", "2099-11-20"]);
+  });
+
   it("la ve cualquier persona con la sesión iniciada", () => {
     const pantalla = pantallas.find((p) => p.id === "prestamos-equipos");
     expect(pantalla?.titulo).toBe("Equipos");
