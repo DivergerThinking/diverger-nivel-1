@@ -6,7 +6,7 @@ import { crearServidor } from "../../app/server.js";
 import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
-import { esCuentaDeIT, esFechaValida, ESTADOS, fechaDeDevolucion, hoyEnMadrid, listarVencidos, PRESTAMOS } from "./prestamos.js";
+import { datosDelPrestamo, esCuentaDeIT, esFechaValida, ESTADOS, fechaDeDevolucion, hoyEnMadrid, listarVencidos, PRESTAMOS } from "./prestamos.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
 
 vi.mock("google-auth-library", () => ({
@@ -346,6 +346,132 @@ describe("POST /api/equipos/{id}/entrega: entregar un equipo reservado (HU-PRE-0
   });
 });
 
+const LUIS = "luis.gil@empresa.com";
+
+const prestar = (id: string, cuerpo: unknown, email = IT) =>
+  app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: { authorization: `Bearer ${token(email)}` }, payload: cuerpo as object });
+
+describe("POST /api/equipos/{id}/prestamo: prestar un equipo en el mostrador (HU-PRE-03)", () => {
+  it("el «Monitor 03» disponible: IT lo presta a luis.gil@empresa.com con devolución 2099-11-20, recibe 201 y queda prestado a él", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuesta = await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    const prestado = { id: monitor, nombre: "Monitor 03", estado: "prestado", persona: LUIS, devolucion: "2099-11-20" };
+    expect(respuesta.json()).toEqual(prestado);
+    expect((await verEquipos(`Bearer ${token(ANA)}`)).json()).toEqual([prestado]);
+  });
+
+  it("guarda el préstamo prestado para el historial, con el estado del equipo apuntando a él", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    const prestamos = await almacen.listar<Record<string, unknown>>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: monitor, persona: LUIS, devolucion: "2099-11-20", estado: "prestado" });
+    expect(await almacen.obtener(ESTADOS, monitor)).toEqual({ estado: "prestado", persona: LUIS, devolucion: "2099-11-20", prestamoId: prestamos[0]?.id });
+  });
+
+  it("con una devolución anterior a hoy recibe 201 y el préstamo aparece entre los vencidos", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuesta = await prestar(monitor, { persona: LUIS, devolucion: "2020-12-10" });
+    expect(respuesta.statusCode).toBe(201);
+    expect((await verVencidos(`Bearer ${token(IT)}`)).json()).toEqual([{ id: monitor, nombre: "Monitor 03", persona: LUIS, devolucion: "2020-12-10" }]);
+  });
+
+  it("sin indicar la persona recibe 400 «Faltan la persona o la fecha de devolución»", async () => {
+    const monitor = await alta("Monitor 03");
+    for (const cuerpo of [{ devolucion: "2099-11-20" }, { persona: "", devolucion: "2099-11-20" }, { persona: null, devolucion: "2099-11-20" }, { persona: 7, devolucion: "2099-11-20" }]) {
+      const respuesta = await prestar(monitor, cuerpo);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+    }
+    expect(await almacen.obtener(ESTADOS, monitor)).toBeUndefined();
+  });
+
+  it("sin fecha de devolución, o sin cuerpo, recibe 400 «Faltan la persona o la fecha de devolución»", async () => {
+    const monitor = await alta("Monitor 03");
+    for (const cuerpo of [{ persona: LUIS }, { persona: LUIS, devolucion: " " }]) {
+      const respuesta = await prestar(monitor, cuerpo);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+    }
+    const sinCuerpo = await app.inject({ method: "POST", url: `/api/equipos/${monitor}/prestamo`, headers: { authorization: `Bearer ${token(IT)}` } });
+    expect(sinCuerpo.statusCode).toBe(400);
+    expect(sinCuerpo.json()).toEqual({ error: "Faltan la persona o la fecha de devolución" });
+  });
+
+  it("una solicitud de un empleado y un préstamo en el mostrador a la vez: una recibe 201 y la otra 409 «El equipo no está disponible»", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuestas = await Promise.all([pedir(monitor, { devolucion: "2099-11-20" }), prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" })]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+
+  it("dos préstamos en el mostrador a la vez: uno recibe 201 y el otro 409", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuestas = await Promise.all([prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" }), prestar(monitor, { persona: ANA, devolucion: "2099-11-20" })]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+
+  it("el «Monitor 03» reservado a ana.lopez@empresa.com: recibe 409 «El equipo no está disponible» y sigue reservado a ella", async () => {
+    const monitor = await alta("Monitor 03");
+    await pedir(monitor, { devolucion: "2099-11-20" });
+    const respuesta = await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.obtener(ESTADOS, monitor)).toMatchObject({ estado: "reservado", persona: ANA });
+  });
+
+  it("con la devolución 2026-02-30, que no existe, recibe 400 «La fecha de devolución no es válida»", async () => {
+    const monitor = await alta("Monitor 03");
+    for (const devolucion of ["2026-02-30", "20/11/2099", 20991120]) {
+      const respuesta = await prestar(monitor, { persona: LUIS, devolucion });
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+    }
+  });
+
+  it("un equipo con el id «no-existe» recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await prestar("no-existe", { persona: LUIS, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un id que no puede ser el de un equipo recibe 404", async () => {
+    const respuesta = await prestar(encodeURIComponent("a/b"), { persona: LUIS, devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("la empleada ana.lopez@empresa.com, que no es de IT, recibe 403 y el equipo sigue disponible", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuesta = await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" }, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener(ESTADOS, monitor)).toBeUndefined();
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${monitor}/prestamo`, payload: { persona: LUIS, devolucion: "2099-11-20" } });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual(SIN_SESION);
+  });
+});
+
+describe("datosDelPrestamo", () => {
+  it("acepta una devolución anterior a hoy y quita los espacios de la persona", () => {
+    expect(datosDelPrestamo({ persona: ` ${LUIS} `, devolucion: "2020-12-10" })).toEqual({ persona: LUIS, devolucion: "2020-12-10" });
+  });
+
+  it("sin cuerpo dice que faltan la persona o la fecha", () => {
+    for (const cuerpo of [undefined, null, {}]) {
+      expect(() => datosDelPrestamo(cuerpo)).toThrow("Faltan la persona o la fecha de devolución");
+    }
+  });
+});
+
 describe("fechaDeDevolucion", () => {
   it("acepta hoy y los días siguientes, y rechaza los anteriores con el reloj fijado", () => {
     expect(fechaDeDevolucion({ devolucion: "2026-12-18" }, "2026-12-18")).toBe("2026-12-18");
@@ -383,9 +509,11 @@ describe("rutas de prestamos sin el servidor", () => {
       expect(respuesta.statusCode).toBe(401);
       expect(respuesta.json()).toEqual(SIN_SESION);
     }
-    const entrega = await sola.inject({ method: "POST", url: "/api/equipos/e1/entrega" });
-    expect(entrega.statusCode).toBe(401);
-    expect(entrega.json()).toEqual(SIN_SESION);
+    for (const url of ["/api/equipos/e1/entrega", "/api/equipos/e1/prestamo"]) {
+      const respuesta = await sola.inject({ method: "POST", url });
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json()).toEqual(SIN_SESION);
+    }
     await sola.close();
   });
 });

@@ -8,6 +8,7 @@ import type { components } from "./api.gen.js";
 export type Equipo = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
 export type NuevaSolicitud = components["schemas"]["NuevaSolicitud"];
+export type NuevoPrestamo = components["schemas"]["NuevoPrestamo"];
 
 /** Colecciones del contexto, con su id delante (spec/contextos/prestamos/contexto.md). */
 export const ESTADOS = "prestamos_estadosDeEquipo";
@@ -21,6 +22,7 @@ export const FALTA_LA_FECHA = "Falta la fecha de devolución";
 export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
 /** Un error de una operación de préstamos con su código HTTP y el mensaje que ve la persona. */
 export class ErrorDePrestamos extends Error {
@@ -143,6 +145,41 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     const prestamo = prestamoId !== undefined ? await tx.obtener<Prestamo>(PRESTAMOS, prestamoId) : undefined;
     tx.guardar(ESTADOS, equipoId, { ...estado, estado: "prestado" } satisfies EstadoDeEquipo);
     if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+  });
+}
+
+const vacio = (valor: unknown) => valor === undefined || valor === null || (typeof valor === "string" && valor.trim() === "");
+
+/**
+ * La persona y la fecha de devolución de un préstamo en el mostrador: tienen que venir las dos y la fecha ser una
+ * AAAA-MM-DD que existe. Puede ser anterior a hoy, porque IT a veces apunta los préstamos con retraso. Si no, lanza el
+ * error 400 con su mensaje.
+ */
+export function datosDelPrestamo(cuerpo: unknown): { persona: string; devolucion: string } {
+  const datos: Partial<Record<keyof NuevoPrestamo, unknown>> = typeof cuerpo === "object" && cuerpo !== null ? cuerpo : {};
+  const { persona, devolucion } = datos;
+  if (vacio(persona) || vacio(devolucion) || typeof persona !== "string") throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_FECHA);
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, FECHA_NO_VALIDA);
+  return { persona: persona.trim(), devolucion };
+}
+
+/**
+ * Presta en el mostrador un equipo disponible (HU-PRE-03): queda prestado a la persona que indica IT, con su fecha de
+ * devolución. Lee el equipo y su estado y escribe el estado y el préstamo en una transacción, así que con una solicitud y
+ * un préstamo a la vez solo uno sale bien (ADR 0002).
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: unknown): Promise<Equipo> {
+  const { persona, devolucion } = datosDelPrestamo(cuerpo);
+  if (!esIdDeEquipo(equipoId)) throw new ErrorDePrestamos(404, NO_EXISTE);
+  return almacen.transaccion<Equipo>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const estado = await tx.obtener<EstadoDeEquipo>(ESTADOS, equipoId);
+    if (estado && estado.estado !== "disponible") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    const prestamo: Prestamo = { id: randomUUID(), equipoId, persona, devolucion, estado: "prestado", creado: new Date().toISOString() };
+    tx.guardar(ESTADOS, equipoId, { estado: "prestado", persona, devolucion, prestamoId: prestamo.id } satisfies EstadoDeEquipo);
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
   });
 }

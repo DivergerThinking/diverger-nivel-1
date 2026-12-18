@@ -15,10 +15,16 @@ function respuesta(cuerpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
 }
 
-/** La API simulada: los equipos, los vencidos y la respuesta de la entrega. */
-function simularApi({ equipos = () => respuesta([PORTATIL, MONITOR, PROYECTOR]), vencidos = () => respuesta([VENCIDO]), entrega = () => respuesta({}) } = {}) {
+/** La API simulada: los equipos, los vencidos y las respuestas de la entrega y del préstamo. */
+function simularApi({
+  equipos = () => respuesta([PORTATIL, MONITOR, PROYECTOR]),
+  vencidos = () => respuesta([VENCIDO]),
+  entrega = () => respuesta({}),
+  prestamo = () => respuesta({}),
+} = {}) {
   const fetch = vi.fn<typeof globalThis.fetch>((ruta) => {
     if (typeof ruta === "string" && ruta.endsWith("/entrega")) return Promise.resolve(entrega());
+    if (typeof ruta === "string" && ruta.endsWith("/prestamo")) return Promise.resolve(prestamo());
     if (ruta === "/api/prestamos/vencidos") return Promise.resolve(vencidos());
     return Promise.resolve(equipos());
   });
@@ -121,5 +127,98 @@ describe("pantalla Mostrador de IT: entregar un equipo reservado (HU-PRE-02)", (
     expect(await pantalla?.visible?.(SESION)).toBe(false);
     simularApi();
     expect(await pantalla?.visible?.(SESION)).toBe(true);
+  });
+});
+
+/** El formulario del préstamo en el mostrador, cuando ya tiene los equipos disponibles. */
+async function formularioDePrestamo(id = "e2") {
+  await within(await screen.findByRole("grid", { name: "Equipos" })).findByText("Monitor 03");
+  const formulario = screen.getByRole("form", { name: "Prestar un equipo" });
+  const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+  if (!selector) throw new Error("No está el selector del equipo disponible");
+  await waitFor(() => {
+    expect(selector.querySelector(`option[value="${id}"]`)).toBeTruthy();
+  });
+  return { formulario, selector };
+}
+
+async function prestar(id: string, persona: string, devolucion: string) {
+  const { formulario, selector } = await formularioDePrestamo(id);
+  fireEvent.change(selector, { target: { value: id } });
+  fireEvent.change(within(formulario).getByLabelText("Persona"), { target: { value: persona } });
+  fireEvent.change(within(formulario).getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+  fireEvent.submit(formulario);
+}
+
+describe("pantalla Mostrador de IT: prestar un equipo en el mostrador (HU-PRE-03)", () => {
+  it("lleva las marcas del contrato de pantallas: el formulario del préstamo, el selector «id» y los campos «persona» y «devolucion»", async () => {
+    simularApi();
+    render(<Mostrador sesion={SESION} />);
+    const { formulario, selector } = await formularioDePrestamo();
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.prestarEquipo");
+    expect(selector).toBeTruthy();
+    expect(within(formulario).getByLabelText("Persona").getAttribute("name")).toBe("persona");
+    expect(within(formulario).getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+  });
+
+  it("solo deja elegir los equipos disponibles", async () => {
+    simularApi();
+    render(<Mostrador sesion={SESION} />);
+    const { selector } = await formularioDePrestamo();
+    expect(Array.from(selector.options, (o) => o.value).filter(Boolean)).toEqual(["e2"]);
+  });
+
+  it("presta el «Monitor 03» a luis.gil@empresa.com con devolución 2099-11-20, con el token de la sesión, y lo enseña prestado", async () => {
+    const prestado = { ...MONITOR, estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2099-11-20" };
+    const fetch = simularApi({ prestamo: () => respuesta(prestado, 201) });
+    render(<Mostrador sesion={SESION} />);
+    await prestar("e2", "luis.gil@empresa.com", "2099-11-20");
+    expect(await screen.findByText("Has prestado «Monitor 03» a luis.gil@empresa.com hasta el 2099-11-20.")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/e2/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "luis.gil@empresa.com", devolucion: "2099-11-20" }),
+    });
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Monitor 03").closest<HTMLElement>('[role="row"]');
+      expect(within(fila ?? tabla).getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["prestado", "luis.gil@empresa.com", "2099-11-20"]);
+    });
+  });
+
+  it("con una devolución que ya ha pasado, vuelve a leer los vencidos y el préstamo aparece entre ellos", async () => {
+    const prestado = { ...MONITOR, estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2020-12-10" };
+    let vencidos = [VENCIDO];
+    const fetch = simularApi({ prestamo: () => respuesta(prestado, 201), vencidos: () => respuesta(vencidos) });
+    render(<Mostrador sesion={SESION} />);
+    await within(await screen.findByRole("grid", { name: "Préstamos vencidos" })).findByText("Proyector 02");
+    vencidos = [VENCIDO, { id: "e2", nombre: "Monitor 03", persona: "luis.gil@empresa.com", devolucion: "2020-12-10" }];
+    await prestar("e2", "luis.gil@empresa.com", "2020-12-10");
+    expect(await within(screen.getByRole("grid", { name: "Préstamos vencidos" })).findByText("Monitor 03")).toBeTruthy();
+    expect(fetch.mock.calls.filter(([ruta]) => ruta === "/api/prestamos/vencidos")).toHaveLength(2);
+  });
+
+  for (const [mensaje, status] of [
+    ["Faltan la persona o la fecha de devolución", 400],
+    ["La fecha de devolución no es válida", 400],
+    ["El equipo no está disponible", 409],
+    ["No existe el equipo", 404],
+  ] as const) {
+    it(`enseña tal cual el error de la API «${mensaje}»`, async () => {
+      simularApi({ prestamo: () => respuesta({ error: mensaje }, status) });
+      render(<Mostrador sesion={SESION} />);
+      await prestar("e2", mensaje === "Faltan la persona o la fecha de devolución" ? "" : "luis.gil@empresa.com", "2099-11-20");
+      expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+      expect(screen.queryByText(/Has prestado/)).toBeNull();
+    });
+  }
+
+  it("sin elegir equipo no llama al préstamo y pide que se elija", async () => {
+    const fetch = simularApi();
+    render(<Mostrador sesion={SESION} />);
+    const { formulario } = await formularioDePrestamo();
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe("Elige el equipo disponible que vas a prestar.");
+    expect(fetch.mock.calls.some(([ruta]) => typeof ruta === "string" && ruta.endsWith("/prestamo"))).toBe(false);
   });
 });
