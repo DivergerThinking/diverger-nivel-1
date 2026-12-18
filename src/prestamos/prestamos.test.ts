@@ -460,6 +460,92 @@ describe("POST /api/equipos/{id}/prestamo: prestar un equipo en el mostrador (HU
   });
 });
 
+const devolver = (id: string, email = IT) =>
+  app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: { authorization: `Bearer ${token(email)}` } });
+
+describe("POST /api/equipos/{id}/devolucion: apuntar la devolución de un equipo (HU-PRE-04)", () => {
+  it("el «Monitor 03» prestado a luis.gil@empresa.com: IT apunta su devolución, recibe 200 y queda disponible sin persona ni fecha de devolución", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    const respuesta = await devolver(monitor);
+    expect(respuesta.statusCode).toBe(200);
+    const disponible = { id: monitor, nombre: "Monitor 03", estado: "disponible" };
+    expect(respuesta.json()).toEqual(disponible);
+    expect((await verEquipos(`Bearer ${token(ANA)}`)).json()).toEqual([disponible]);
+  });
+
+  it("el préstamo del historial queda devuelto y el equipo se puede volver a pedir", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    await devolver(monitor);
+    const prestamos = await almacen.listar<Record<string, unknown>>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: monitor, persona: LUIS, devolucion: "2099-11-20", estado: "devuelto" });
+    expect(await almacen.obtener(ESTADOS, monitor)).toEqual({ estado: "disponible" });
+    expect((await pedir(monitor, { devolucion: "2099-11-20" })).statusCode).toBe(201);
+  });
+
+  it("un préstamo vencido deja de estar entre los vencidos al devolverlo", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, { persona: LUIS, devolucion: "2020-12-10" });
+    await devolver(monitor);
+    expect((await verVencidos(`Bearer ${token(IT)}`)).json()).toEqual([]);
+  });
+
+  it("el «Monitor 03» reservado a luis.gil@empresa.com: recibe 409 «El equipo no está prestado» y sigue reservado a él", async () => {
+    const monitor = await alta("Monitor 03");
+    await pedir(monitor, { devolucion: "2099-11-20" }, LUIS);
+    const respuesta = await devolver(monitor);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect(await almacen.obtener(ESTADOS, monitor)).toMatchObject({ estado: "reservado", persona: LUIS });
+  });
+
+  it("un equipo disponible tampoco está prestado: 409", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuesta = await devolver(monitor);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("devolver dos veces el mismo equipo: la segunda recibe 409", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    expect((await devolver(monitor)).statusCode).toBe(200);
+    const respuesta = await devolver(monitor);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("un equipo con el id «no-existe» recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await devolver("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un id que no puede ser el de un equipo recibe 404", async () => {
+    const respuesta = await devolver(encodeURIComponent("a/b"));
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("la empleada ana.lopez@empresa.com, que no es de IT, recibe 403 y el equipo sigue prestado", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, { persona: LUIS, devolucion: "2099-11-20" });
+    const respuesta = await devolver(monitor, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener(ESTADOS, monitor)).toMatchObject({ estado: "prestado" });
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    const monitor = await alta("Monitor 03");
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${monitor}/devolucion` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual(SIN_SESION);
+  });
+});
+
 describe("datosDelPrestamo", () => {
   it("acepta una devolución anterior a hoy y quita los espacios de la persona", () => {
     expect(datosDelPrestamo({ persona: ` ${LUIS} `, devolucion: "2020-12-10" })).toEqual({ persona: LUIS, devolucion: "2020-12-10" });
@@ -509,7 +595,7 @@ describe("rutas de prestamos sin el servidor", () => {
       expect(respuesta.statusCode).toBe(401);
       expect(respuesta.json()).toEqual(SIN_SESION);
     }
-    for (const url of ["/api/equipos/e1/entrega", "/api/equipos/e1/prestamo"]) {
+    for (const url of ["/api/equipos/e1/entrega", "/api/equipos/e1/prestamo", "/api/equipos/e1/devolucion"]) {
       const respuesta = await sola.inject({ method: "POST", url });
       expect(respuesta.statusCode).toBe(401);
       expect(respuesta.json()).toEqual(SIN_SESION);

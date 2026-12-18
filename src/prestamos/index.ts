@@ -10,6 +10,7 @@ import {
   listarEquiposConEstado,
   listarVencidos,
   prestarEquipo,
+  registrarDevolucion,
   SIN_SESION,
   solicitarEquipo,
   SOLO_IT,
@@ -74,6 +75,20 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       throw error;
     }
     return reply.code(201).send(equipo);
+  });
+
+  // Solo IT apunta la devolución de un equipo prestado, que vuelve a estar disponible (HU-PRE-04).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+    const rechazo = rechazoSiNoEsIT(request, reply);
+    if (rechazo) return rechazo;
+    let equipo;
+    try {
+      equipo = await registrarDevolucion(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(200).send(equipo);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {

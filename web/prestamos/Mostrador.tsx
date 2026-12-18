@@ -36,7 +36,8 @@ const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message
  * Mostrador de IT (pantalla «prestamos-mostrador», HU-PRE-02): IT ve los equipos con su estado, persona y devolución
  * (GET /api/equipos), elige un equipo reservado y lo entrega (POST /api/equipos/{id}/entrega), que pasa a prestado con
  * la misma persona y fecha. También presta en el mostrador un equipo disponible (HU-PRE-03): elige el equipo, escribe la
- * persona y la fecha de devolución, que puede haber pasado, y lo presta (POST /api/equipos/{id}/prestamo). Enseña también los préstamos vencidos (GET /api/prestamos/vencidos), la lectura que dice que
+ * persona y la fecha de devolución, que puede haber pasado, y lo presta (POST /api/equipos/{id}/prestamo). Y apunta la devolución de un equipo prestado (HU-PRE-04), que vuelve a
+ * estar disponible (POST /api/equipos/{id}/devolucion). Enseña también los préstamos vencidos (GET /api/prestamos/vencidos), la lectura que dice que
  * es de IT.
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
@@ -54,6 +55,10 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [prestando, setPrestando] = useState(false);
   const [errorPrestar, setErrorPrestar] = useState<string | null>(null);
   const [prestado, setPrestado] = useState<Equipo | null>(null);
+  const [equipoADevolver, setEquipoADevolver] = useState<string | null>(null);
+  const [devolviendo, setDevolviendo] = useState(false);
+  const [errorDevolver, setErrorDevolver] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
 
   const cargarVencidos = useCallback(() => {
     api<Vencido[]>(sesion, "/api/prestamos/vencidos")
@@ -123,8 +128,32 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       });
   };
 
-  const reservados = equipos.filter((e) => e.estado === "reservado").map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }));
+  const devolver = () => {
+    setErrorDevolver(null);
+    setDevuelto(null);
+    if (equipoADevolver === null) {
+      setErrorDevolver("Elige el equipo prestado que te han devuelto.");
+      return;
+    }
+    setDevolviendo(true);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(equipoADevolver)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setEquipos((anteriores) => anteriores.map((e) => (e.id === equipo.id ? equipo : e)));
+        setDevuelto(equipo);
+        setEquipoADevolver(null);
+        cargarVencidos();
+      })
+      .catch((motivo: unknown) => {
+        setErrorDevolver(mensajeDe(motivo));
+      })
+      .finally(() => {
+        setDevolviendo(false);
+      });
+  };
+
+  const reservados =equipos.filter((e) => e.estado === "reservado").map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }));
   const disponibles = equipos.filter((e) => e.estado === "disponible").map((e) => ({ id: e.id, texto: e.nombre }));
+  const prestados = equipos.filter((e) => e.estado === "prestado").map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }));
 
   return (
     <section aria-labelledby="prestamos-mostrador">
@@ -169,7 +198,15 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
           Has prestado «{prestado.nombre}» a {prestado.persona} hasta el {prestado.devolucion}.
         </Aviso>
       )}
-      {errorVencidos &&<Aviso tipo="error">{errorVencidos}</Aviso>}
+      <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.registrarDevolucion" alEnviar={devolver}>
+        <Selector etiqueta="Equipo prestado" nombre="id" opciones={prestados} valor={equipoADevolver} alCambiar={setEquipoADevolver} textoVacio="Elige un equipo prestado" />
+        <Boton variante="primario" enviar desactivado={devolviendo}>
+          Apuntar la devolución
+        </Boton>
+      </Formulario>
+      {errorDevolver && <Aviso tipo="error">{errorDevolver}</Aviso>}
+      {devuelto && <Aviso tipo="exito">Has apuntado la devolución de «{devuelto.nombre}»: vuelve a estar disponible.</Aviso>}
+      {errorVencidos && <Aviso tipo="error">{errorVencidos}</Aviso>}
       <Tabla
         etiqueta="Préstamos vencidos"
         operacion="prestamos.listarVencidos"
