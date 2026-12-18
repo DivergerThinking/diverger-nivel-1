@@ -9,6 +9,7 @@ import {
   hoyEnMadrid,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   prestarEquipo,
   registrarDevolucion,
   SIN_SESION,
@@ -95,6 +96,20 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     const rechazo = rechazoSiNoEsIT(request, reply);
     if (rechazo) return rechazo;
     return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid()));
+  });
+
+  // Solo IT consulta el historial de un equipo, del préstamo más reciente al más antiguo (HU-CON-02).
+  app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+    const rechazo = rechazoSiNoEsIT(request, reply);
+    if (rechazo) return rechazo;
+    let historial;
+    try {
+      historial = await obtenerHistorial(almacen, request.params.id);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(200).send(historial);
   });
   return Promise.resolve();
 };

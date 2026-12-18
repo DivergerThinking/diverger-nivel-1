@@ -9,6 +9,7 @@ export type Equipo = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
 export type NuevaSolicitud = components["schemas"]["NuevaSolicitud"];
 export type NuevoPrestamo = components["schemas"]["NuevoPrestamo"];
+export type EntradaDeHistorial = components["schemas"]["EntradaDeHistorial"];
 
 /** Colecciones del contexto, con su id delante (spec/contextos/prestamos/contexto.md). */
 export const ESTADOS = "prestamos_estadosDeEquipo";
@@ -217,4 +218,19 @@ export async function listarVencidos(almacen: Almacen, hoy: string): Promise<Ven
     }
   }
   return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * El historial de un equipo (HU-CON-02): sus préstamos del más reciente al más antiguo, con la persona, la fecha de
+ * devolución y el estado. Si dos se crearon en el mismo momento, va antes el activo (reservado o prestado), que un
+ * equipo solo tiene uno y es siempre el último. Un equipo que no existe da 404 «No existe el equipo».
+ */
+export async function obtenerHistorial(almacen: Almacen, equipoId: string): Promise<EntradaDeHistorial[]> {
+  if (!esIdDeEquipo(equipoId)) throw new ErrorDePrestamos(404, NO_EXISTE);
+  if (!(await obtenerEquipo(almacen, equipoId))) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamos = (await almacen.listar<Prestamo>(PRESTAMOS)).filter((p) => p.equipoId === equipoId);
+  const activo = (p: Prestamo) => (p.estado === "devuelto" ? 0 : 1);
+  return prestamos
+    .sort((a, b) => b.creado.localeCompare(a.creado) || activo(b) - activo(a))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
