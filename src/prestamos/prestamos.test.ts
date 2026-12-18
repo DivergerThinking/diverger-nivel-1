@@ -276,6 +276,76 @@ describe("POST /api/equipos/{id}/solicitud: pedir un equipo disponible (HU-PRE-0
   });
 });
 
+const entregar = (id: string, email = IT) =>
+  app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: `Bearer ${token(email)}` } });
+
+describe("POST /api/equipos/{id}/entrega: entregar un equipo reservado (HU-PRE-02)", () => {
+  it("el «Portátil 07» reservado a ana.lopez@empresa.com con devolución 2099-11-20: IT lo entrega, recibe 200 y queda prestado a ella con la misma fecha", async () => {
+    const portatil = await alta("Portátil 07");
+    await pedir(portatil, { devolucion: "2099-11-20" });
+    const respuesta = await entregar(portatil);
+    expect(respuesta.statusCode).toBe(200);
+    const prestado = { id: portatil, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" };
+    expect(respuesta.json()).toEqual(prestado);
+    expect((await verEquipos(`Bearer ${token(ANA)}`)).json()).toEqual([prestado]);
+  });
+
+  it("el préstamo del historial pasa también a prestado, y el estado sigue apuntando a él", async () => {
+    const portatil = await alta("Portátil 07");
+    await pedir(portatil, { devolucion: "2099-11-20" });
+    await entregar(portatil);
+    const prestamos = await almacen.listar<Record<string, unknown>>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: portatil, persona: ANA, devolucion: "2099-11-20", estado: "prestado" });
+    expect(await almacen.obtener(ESTADOS, portatil)).toEqual({ estado: "prestado", persona: ANA, devolucion: "2099-11-20", prestamoId: prestamos[0]?.id });
+  });
+
+  it("el «Portátil 07» disponible: recibe 409 «El equipo no está reservado»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await entregar(portatil);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("un equipo ya prestado tampoco está reservado: 409, y sigue prestado", async () => {
+    const portatil = await alta("Portátil 07");
+    await pedir(portatil, { devolucion: "2099-11-20" });
+    await entregar(portatil);
+    const respuesta = await entregar(portatil);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect(await almacen.obtener(ESTADOS, portatil)).toMatchObject({ estado: "prestado" });
+  });
+
+  it("un equipo con el id «no-existe» recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await entregar("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un id que no puede ser el de un equipo recibe 404", async () => {
+    const respuesta = await entregar(encodeURIComponent("a/b"));
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("la empleada ana.lopez@empresa.com, que no es de IT, recibe 403 y el equipo sigue reservado", async () => {
+    const portatil = await alta("Portátil 07");
+    await pedir(portatil, { devolucion: "2099-11-20" });
+    const respuesta = await entregar(portatil, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect(await almacen.obtener(ESTADOS, portatil)).toMatchObject({ estado: "reservado" });
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/entrega` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual(SIN_SESION);
+  });
+});
+
 describe("fechaDeDevolucion", () => {
   it("acepta hoy y los días siguientes, y rechaza los anteriores con el reloj fijado", () => {
     expect(fechaDeDevolucion({ devolucion: "2026-12-18" }, "2026-12-18")).toBe("2026-12-18");
@@ -313,6 +383,9 @@ describe("rutas de prestamos sin el servidor", () => {
       expect(respuesta.statusCode).toBe(401);
       expect(respuesta.json()).toEqual(SIN_SESION);
     }
+    const entrega = await sola.inject({ method: "POST", url: "/api/equipos/e1/entrega" });
+    expect(entrega.statusCode).toBe(401);
+    expect(entrega.json()).toEqual(SIN_SESION);
     await sola.close();
   });
 });
