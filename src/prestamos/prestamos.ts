@@ -1,11 +1,13 @@
 // Lógica interna del contexto «prestamos»: los demás contextos no pueden importar este fichero, solo index.ts.
+import { randomUUID } from "node:crypto";
 import { cuentasDeLista } from "../../lib/auth.js";
 import type { Almacen } from "../../lib/datos.js";
-import { listarEquipos } from "../equipos/index.js";
+import { listarEquipos, obtenerEquipo } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type Equipo = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+export type NuevaSolicitud = components["schemas"]["NuevaSolicitud"];
 
 /** Colecciones del contexto, con su id delante (spec/contextos/prestamos/contexto.md). */
 export const ESTADOS = "prestamos_estadosDeEquipo";
@@ -13,6 +15,22 @@ export const PRESTAMOS = "prestamos_prestamos";
 
 export const SIN_SESION = "Inicia sesión con Google.";
 export const SOLO_IT = "Solo IT puede hacer esto.";
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
+export const FALTA_LA_FECHA = "Falta la fecha de devolución";
+export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
+export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
+
+/** Un error de una operación de préstamos con su código HTTP y el mensaje que ve la persona. */
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
+}
 
 /** Si el correo es de una cuenta de IT: está en la lista CORREOS_IT, separada por comas, sin distinguir mayúsculas. */
 export function esCuentaDeIT(email: string, correosIT: string | undefined): boolean {
@@ -49,6 +67,61 @@ export async function listarEquiposConEstado(almacen: Almacen): Promise<Equipo[]
       ...(estado.persona !== undefined ? { persona: estado.persona } : {}),
       ...(estado.devolucion !== undefined ? { devolucion: estado.devolucion } : {}),
     };
+  });
+}
+
+/** Un préstamo como se guarda, para el historial: reservado, prestado o devuelto. */
+export interface Prestamo {
+  id: string;
+  equipoId: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  creado: string;
+}
+
+/** Si el texto es una fecha AAAA-MM-DD que existe en el calendario («2026-02-30» no). */
+export function esFechaValida(fecha: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
+  const [anio, mes, dia] = fecha.split("-").map(Number) as [number, number, number];
+  const fechaUTC = new Date(Date.UTC(anio, mes - 1, dia));
+  return fechaUTC.getUTCFullYear() === anio && fechaUTC.getUTCMonth() === mes - 1 && fechaUTC.getUTCDate() === dia;
+}
+
+/**
+ * La fecha de devolución de una solicitud: tiene que venir, ser una fecha AAAA-MM-DD que existe y no ser anterior a hoy
+ * en Madrid. Si no, lanza el error 400 con su mensaje.
+ */
+export function fechaDeDevolucion(cuerpo: unknown, hoy: string): string {
+  const devolucion: unknown = typeof cuerpo === "object" && cuerpo !== null ? (cuerpo as Record<keyof NuevaSolicitud, unknown>).devolucion : undefined;
+  if (devolucion === undefined || devolucion === null || (typeof devolucion === "string" && devolucion.trim() === "")) {
+    throw new ErrorDePrestamos(400, FALTA_LA_FECHA);
+  }
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, FECHA_NO_VALIDA);
+  if (devolucion < hoy) throw new ErrorDePrestamos(400, FECHA_PASADA);
+  return devolucion;
+}
+
+/** Un id de equipo que puede ser el de un documento: sin barras ni vacío. Los demás no existen. */
+const esIdDeEquipo = (id: string) => id !== "" && id !== "." && id !== ".." && !id.includes("/");
+
+/**
+ * Pide un equipo disponible (HU-PRE-01): queda reservado a nombre de la persona, con su fecha de devolución. Lee el
+ * equipo y su estado y escribe el estado y el préstamo en una transacción, así que con dos solicitudes a la vez solo
+ * una sale bien (ADR 0002).
+ */
+export async function solicitarEquipo(almacen: Almacen, equipoId: string, persona: string, cuerpo: unknown, hoy: string): Promise<Equipo> {
+  const devolucion = fechaDeDevolucion(cuerpo, hoy);
+  if (!esIdDeEquipo(equipoId)) throw new ErrorDePrestamos(404, NO_EXISTE);
+  return almacen.transaccion<Equipo>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const estado = await tx.obtener<EstadoDeEquipo>(ESTADOS, equipoId);
+    if (estado && estado.estado !== "disponible") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    const prestamo: Prestamo = { id: randomUUID(), equipoId, persona, devolucion, estado: "reservado", creado: new Date().toISOString() };
+    tx.guardar(ESTADOS, equipoId, { estado: "reservado", persona, devolucion, prestamoId: prestamo.id } satisfies EstadoDeEquipo);
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
   });
 }
 
