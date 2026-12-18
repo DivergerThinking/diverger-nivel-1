@@ -23,6 +23,7 @@ export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un error de una operación de préstamos con su código HTTP y el mensaje que ve la persona. */
 export class ErrorDePrestamos extends Error {
@@ -181,6 +182,25 @@ export async function prestarEquipo(almacen: Almacen, equipoId: string, cuerpo: 
     tx.guardar(ESTADOS, equipoId, { estado: "prestado", persona, devolucion, prestamoId: prestamo.id } satisfies EstadoDeEquipo);
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
+  });
+}
+
+/**
+ * Apunta la devolución de un equipo prestado (HU-PRE-04): vuelve a estar disponible, sin persona ni fecha de devolución,
+ * y su préstamo queda devuelto para el historial. Lee el equipo, su estado y su préstamo antes de escribir, en una
+ * transacción (ADR 0002).
+ */
+export async function registrarDevolucion(almacen: Almacen, equipoId: string): Promise<Equipo> {
+  if (!esIdDeEquipo(equipoId)) throw new ErrorDePrestamos(404, NO_EXISTE);
+  return almacen.transaccion<Equipo>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const estado = await tx.obtener<EstadoDeEquipo>(ESTADOS, equipoId);
+    if (estado?.estado !== "prestado") throw new ErrorDePrestamos(409, NO_PRESTADO);
+    const prestamo = estado.prestamoId !== undefined ? await tx.obtener<Prestamo>(PRESTAMOS, estado.prestamoId) : undefined;
+    tx.guardar(ESTADOS, equipoId, { estado: "disponible" } satisfies EstadoDeEquipo);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies Prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "disponible" };
   });
 }
 
