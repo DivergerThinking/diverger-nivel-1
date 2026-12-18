@@ -6,7 +6,7 @@ import { crearServidor } from "../../app/server.js";
 import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
-import { esCuentaDeIT, ESTADOS, hoyEnMadrid, listarVencidos } from "./prestamos.js";
+import { esCuentaDeIT, esFechaValida, ESTADOS, fechaDeDevolucion, hoyEnMadrid, listarVencidos, PRESTAMOS } from "./prestamos.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
 
 vi.mock("google-auth-library", () => ({
@@ -167,6 +167,139 @@ describe("GET /api/prestamos/vencidos, solo para IT (HU-ACC-02)", () => {
     const respuesta = await verVencidos(`Bearer ${token(IT)}`);
     expect(respuesta.statusCode).toBe(200);
     expect(respuesta.json()).toEqual([{ id: monitor, nombre: "Monitor 03", persona: "luis.gil@empresa.com", devolucion: "2020-11-20" }]);
+  });
+});
+
+const pedir = (id: string, cuerpo: unknown, email = ANA) =>
+  app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: `Bearer ${token(email)}` }, payload: cuerpo as object });
+
+describe("POST /api/equipos/{id}/solicitud: pedir un equipo disponible (HU-PRE-01)", () => {
+  it("la empleada pide el «Portátil 07» disponible con devolución 2099-11-20: recibe 201 y queda reservado a su nombre", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await pedir(portatil, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(201);
+    const reservado = { id: portatil, nombre: "Portátil 07", estado: "reservado", persona: ANA, devolucion: "2099-11-20" };
+    expect(respuesta.json()).toEqual(reservado);
+    expect((await verEquipos(`Bearer ${token(ANA)}`)).json()).toEqual([reservado]);
+  });
+
+  it("guarda el préstamo reservado para el historial, con el estado del equipo apuntando a él", async () => {
+    const portatil = await alta("Portátil 07");
+    await pedir(portatil, { devolucion: "2099-11-20" });
+    const prestamos = await almacen.listar<Record<string, unknown>>(PRESTAMOS);
+    expect(prestamos).toHaveLength(1);
+    expect(prestamos[0]).toMatchObject({ equipoId: portatil, persona: ANA, devolucion: "2099-11-20", estado: "reservado" });
+    expect(await almacen.obtener(ESTADOS, portatil)).toEqual({ estado: "reservado", persona: ANA, devolucion: "2099-11-20", prestamoId: prestamos[0]?.id });
+  });
+
+  it("el «Portátil 07» reservado a luis.gil@empresa.com: la empleada recibe 409 «El equipo no está disponible»", async () => {
+    const portatil = await alta("Portátil 07");
+    await pedir(portatil, { devolucion: "2099-11-20" }, "luis.gil@empresa.com");
+    const respuesta = await pedir(portatil, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("un equipo prestado tampoco está disponible: 409", async () => {
+    const portatil = await alta("Portátil 07");
+    await almacen.guardar(ESTADOS, portatil, { estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2099-11-20", prestamoId: "p1" });
+    const respuesta = await pedir(portatil, { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está disponible" });
+  });
+
+  it("con una devolución anterior a hoy recibe 400 «La fecha de devolución ya ha pasado»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await pedir(portatil, { devolucion: "2020-11-20" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución ya ha pasado" });
+  });
+
+  it("con la devolución 2026-02-30, que no existe, recibe 400 «La fecha de devolución no es válida»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await pedir(portatil, { devolucion: "2026-02-30" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("con la devolución «20/11/2099» recibe 400 «La fecha de devolución no es válida»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await pedir(portatil, { devolucion: "20/11/2099" });
+    expect(respuesta.statusCode).toBe(400);
+    expect(respuesta.json()).toEqual({ error: "La fecha de devolución no es válida" });
+  });
+
+  it("sin fecha de devolución recibe 400 «Falta la fecha de devolución»", async () => {
+    const portatil = await alta("Portátil 07");
+    for (const cuerpo of [{}, { devolucion: "" }, { devolucion: null }]) {
+      const respuesta = await pedir(portatil, cuerpo);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json()).toEqual({ error: "Falta la fecha de devolución" });
+    }
+    const sinCuerpo = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, headers: { authorization: `Bearer ${token(ANA)}` } });
+    expect(sinCuerpo.statusCode).toBe(400);
+    expect(sinCuerpo.json()).toEqual({ error: "Falta la fecha de devolución" });
+  });
+
+  it("dos empleadas piden el «Portátil 07» a la vez: una recibe 201 y la otra 409 «El equipo no está disponible»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuestas = await Promise.all([pedir(portatil, { devolucion: "2099-11-20" }), pedir(portatil, { devolucion: "2099-11-20" }, "luis.gil@empresa.com")]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está disponible" });
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+
+  it("un equipo con el id «no-existe» recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await pedir("no-existe", { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un id que no puede ser el de un equipo recibe 404 sin llegar al almacén", async () => {
+    const respuesta = await pedir(encodeURIComponent("a/b"), { devolucion: "2099-11-20" });
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("la cuenta de servicio inventario@empresa.com, que está en CORREOS_IT, lo pide y queda reservado a su nombre", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await pedir(portatil, { devolucion: "2099-11-20" }, "inventario@empresa.com");
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toMatchObject({ estado: "reservado", persona: "inventario@empresa.com", devolucion: "2099-11-20" });
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, payload: { devolucion: "2099-11-20" } });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual(SIN_SESION);
+  });
+});
+
+describe("fechaDeDevolucion", () => {
+  it("acepta hoy y los días siguientes, y rechaza los anteriores con el reloj fijado", () => {
+    expect(fechaDeDevolucion({ devolucion: "2026-12-18" }, "2026-12-18")).toBe("2026-12-18");
+    expect(fechaDeDevolucion({ devolucion: "2026-12-19" }, "2026-12-18")).toBe("2026-12-19");
+    expect(() => fechaDeDevolucion({ devolucion: "2026-12-17" }, "2026-12-18")).toThrow("La fecha de devolución ya ha pasado");
+  });
+
+  it("rechaza lo que no es una fecha AAAA-MM-DD que existe", () => {
+    for (const devolucion of ["2026-02-30", "20/11/2099", "2099-13-01", "2099-1-20", 20991120, " 2099-11-20"]) {
+      expect(() => fechaDeDevolucion({ devolucion }, "2026-12-18")).toThrow("La fecha de devolución no es válida");
+    }
+  });
+
+  it("sin fecha dice que falta", () => {
+    for (const cuerpo of [undefined, null, {}, { devolucion: "  " }]) {
+      expect(() => fechaDeDevolucion(cuerpo, "2026-12-18")).toThrow("Falta la fecha de devolución");
+    }
+  });
+});
+
+describe("esFechaValida", () => {
+  it("acepta el 29 de febrero solo en los años bisiestos", () => {
+    expect(esFechaValida("2028-02-29")).toBe(true);
+    expect(esFechaValida("2027-02-29")).toBe(false);
   });
 });
 

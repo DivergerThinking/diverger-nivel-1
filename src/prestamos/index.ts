@@ -2,7 +2,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { esCuentaDeIT, hoyEnMadrid, listarEquiposConEstado, listarVencidos, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import { ErrorDePrestamos, esCuentaDeIT, hoyEnMadrid, listarEquiposConEstado, listarVencidos, SIN_SESION, solicitarEquipo, SOLO_IT } from "./prestamos.js";
 
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
 
@@ -22,6 +22,19 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     // El servidor ya responde 401 sin un token válido; esto protege la ruta también si se registra sin él.
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
     return reply.code(200).send(await listarEquiposConEstado(almacen));
+  });
+
+  // Cualquier persona con la sesión iniciada pide un equipo a su nombre: el correo del token (HU-PRE-01).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/solicitud", async (request, reply) => {
+    if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+    let equipo;
+    try {
+      equipo = await solicitarEquipo(almacen, request.params.id, request.persona.email, request.body, hoyEnMadrid());
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(201).send(equipo);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
