@@ -20,6 +20,7 @@ export const NO_DISPONIBLE = "El equipo no está disponible";
 export const FALTA_LA_FECHA = "Falta la fecha de devolución";
 export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un error de una operación de préstamos con su código HTTP y el mensaje que ve la persona. */
 export class ErrorDePrestamos extends Error {
@@ -122,6 +123,27 @@ export async function solicitarEquipo(almacen: Almacen, equipoId: string, person
     tx.guardar(ESTADOS, equipoId, { estado: "reservado", persona, devolucion, prestamoId: prestamo.id } satisfies EstadoDeEquipo);
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     return { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona, devolucion };
+  });
+}
+
+/**
+ * Entrega un equipo reservado (HU-PRE-02): pasa a prestado con la persona y la fecha de devolución de la solicitud, y su
+ * préstamo también. Lee el equipo, su estado y su préstamo antes de escribir, en una transacción (ADR 0002).
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<Equipo> {
+  if (!esIdDeEquipo(equipoId)) throw new ErrorDePrestamos(404, NO_EXISTE);
+  return almacen.transaccion<Equipo>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const estado = await tx.obtener<EstadoDeEquipo>(ESTADOS, equipoId);
+    if (estado?.estado !== "reservado" || estado.persona === undefined || estado.devolucion === undefined) {
+      throw new ErrorDePrestamos(409, NO_RESERVADO);
+    }
+    const { persona, devolucion, prestamoId } = estado;
+    const prestamo = prestamoId !== undefined ? await tx.obtener<Prestamo>(PRESTAMOS, prestamoId) : undefined;
+    tx.guardar(ESTADOS, equipoId, { ...estado, estado: "prestado" } satisfies EstadoDeEquipo);
+    if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
+    return { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona, devolucion };
   });
 }
 
