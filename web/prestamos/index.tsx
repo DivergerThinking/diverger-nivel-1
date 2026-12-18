@@ -1,8 +1,11 @@
 // Pantallas del contexto «prestamos» (ADR 0053 del harness): las que describe spec/contextos/prestamos/pantallas.md.
-import type { Pantalla } from "../pantallas.js";
+import { siPuedeLlamar, type Pantalla } from "../pantallas.js";
 import { Equipos } from "./Equipos.js";
+import { Vencidos } from "./Vencidos.js";
 
 export const pantallas: Pantalla[] = [
   // Cualquier persona con la sesión iniciada.
   { id: "prestamos-equipos", titulo: "Equipos", Componente: Equipos },
+  // Solo IT: lo dice prestamos.listarVencidos, que responde 403 a quien no es de IT.
+  { id: "prestamos-vencidos", titulo: "Préstamos vencidos", Componente: Vencidos, visible: siPuedeLlamar("/api/prestamos/vencidos") },
 ];

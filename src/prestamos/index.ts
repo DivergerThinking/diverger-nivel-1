@@ -1,10 +1,20 @@
 // Interfaz pública del contexto «prestamos»: lo único que pueden importar los demás (ADR 0003).
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { listarEquiposConEstado, SIN_SESION } from "./prestamos.js";
+import { esCuentaDeIT, hoyEnMadrid, listarEquiposConEstado, listarVencidos, SIN_SESION, SOLO_IT } from "./prestamos.js";
 
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
+
+/**
+ * Para las operaciones «Solo IT» (HU-ACC-02): 401 sin sesión y 403 si el correo no está en CORREOS_IT, que se lee de la
+ * configuración del despliegue en cada petición. Devuelve la respuesta de error, o null si la petición puede seguir.
+ */
+function rechazoSiNoEsIT(request: FastifyRequest, reply: FastifyReply): FastifyReply | null {
+  if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+  if (!esCuentaDeIT(request.persona.email, process.env.CORREOS_IT)) return reply.code(403).send({ error: SOLO_IT });
+  return null;
+}
 
 /** Rutas del contrato spec/contextos/prestamos/api.openapi.json. */
 export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) => {
@@ -12,6 +22,12 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
     // El servidor ya responde 401 sin un token válido; esto protege la ruta también si se registra sin él.
     if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
     return reply.code(200).send(await listarEquiposConEstado(almacen));
+  });
+
+  app.get("/api/prestamos/vencidos", async (request, reply) => {
+    const rechazo = rechazoSiNoEsIT(request, reply);
+    if (rechazo) return rechazo;
+    return reply.code(200).send(await listarVencidos(almacen, hoyEnMadrid()));
   });
   return Promise.resolve();
 };

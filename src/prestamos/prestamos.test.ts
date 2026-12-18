@@ -6,7 +6,7 @@ import { crearServidor } from "../../app/server.js";
 import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
-import { ESTADOS } from "./prestamos.js";
+import { esCuentaDeIT, ESTADOS, hoyEnMadrid, listarVencidos } from "./prestamos.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
 
 vi.mock("google-auth-library", () => ({
@@ -93,15 +93,104 @@ describe("GET /api/equipos con el inicio de sesión de Google (HU-ACC-01)", () =
   });
 });
 
+const verVencidos = (autorizacion?: string) =>
+  app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: autorizacion ? { authorization: autorizacion } : {} });
+
+describe("GET /api/prestamos/vencidos, solo para IT (HU-ACC-02)", () => {
+  it("con CORREOS_IT «it@empresa.com,inventario@empresa.com», ningún préstamo y un token de IT@Empresa.com, recibe 200 con una lista vacía", async () => {
+    const respuesta = await verVencidos(`Bearer ${token("IT@Empresa.com")}`);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("la cuenta de servicio inventario@empresa.com, que está en CORREOS_IT, también recibe 200", async () => {
+    const respuesta = await verVencidos(`Bearer ${token("inventario@empresa.com")}`);
+    expect(respuesta.statusCode).toBe(200);
+  });
+
+  it("la empleada ana.lopez@empresa.com, que no está en CORREOS_IT, recibe 403", async () => {
+    const respuesta = await verVencidos(`Bearer ${token(ANA)}`);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin CORREOS_IT nadie es de IT: recibe 403", async () => {
+    vi.stubEnv("CORREOS_IT", "");
+    const respuesta = await verVencidos(`Bearer ${token(IT)}`);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("lee CORREOS_IT de la configuración en cada petición", async () => {
+    vi.stubEnv("CORREOS_IT", "ana.lopez@empresa.com");
+    expect((await verVencidos(`Bearer ${token(ANA)}`)).statusCode).toBe(200);
+    expect((await verVencidos(`Bearer ${token(IT)}`)).statusCode).toBe(403);
+  });
+
+  it("una petición sin token recibe 401", async () => {
+    const respuesta = await verVencidos();
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual(SIN_SESION);
+  });
+
+  it("IT recibe los préstamos vencidos con su equipo, persona y devolución", async () => {
+    const monitor = await alta("Monitor 03");
+    await almacen.guardar(ESTADOS, monitor, { estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2020-11-20", prestamoId: "p1" });
+    const respuesta = await verVencidos(`Bearer ${token(IT)}`);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id: monitor, nombre: "Monitor 03", persona: "luis.gil@empresa.com", devolucion: "2020-11-20" }]);
+  });
+});
+
 describe("rutas de prestamos sin el servidor", () => {
   it("responden 401 si nadie ha iniciado sesión", async () => {
     const sola = Fastify();
     sola.decorateRequest("persona", null);
     await sola.register(rutas, { almacen });
-    const respuesta = await sola.inject({ method: "GET", url: "/api/equipos" });
-    expect(respuesta.statusCode).toBe(401);
-    expect(respuesta.json()).toEqual(SIN_SESION);
+    for (const url of ["/api/equipos", "/api/prestamos/vencidos"]) {
+      const respuesta = await sola.inject({ method: "GET", url });
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json()).toEqual(SIN_SESION);
+    }
     await sola.close();
+  });
+});
+
+describe("esCuentaDeIT", () => {
+  it("compara los correos de CORREOS_IT sin distinguir mayúsculas ni espacios", () => {
+    expect(esCuentaDeIT("IT@Empresa.com", "it@empresa.com,inventario@empresa.com")).toBe(true);
+    expect(esCuentaDeIT("inventario@empresa.com", " it@empresa.com , Inventario@Empresa.com ")).toBe(true);
+  });
+
+  it("no da por IT a quien no está en la lista, ni a nadie sin lista", () => {
+    expect(esCuentaDeIT(ANA, "it@empresa.com,inventario@empresa.com")).toBe(false);
+    expect(esCuentaDeIT(IT, undefined)).toBe(false);
+    expect(esCuentaDeIT("", "it@empresa.com")).toBe(false);
+  });
+});
+
+describe("hoyEnMadrid", () => {
+  it("da la fecha de Madrid, que puede ser el día siguiente al de UTC", () => {
+    expect(hoyEnMadrid(new Date("2020-11-20T10:00:00Z"))).toBe("2020-11-20");
+    expect(hoyEnMadrid(new Date("2020-11-20T23:30:00Z"))).toBe("2020-11-21");
+  });
+});
+
+describe("listarVencidos", () => {
+  it("da los prestados con la devolución anterior a hoy, del más antiguo al más reciente, sin los de hoy ni los reservados", async () => {
+    const monitor = await alta("Monitor 03");
+    const portatil = await alta("Portátil 07");
+    const proyector = await alta("Proyector 02");
+    const camara = await alta("Cámara 01");
+    await alta("Teclado 05");
+    await almacen.guardar(ESTADOS, monitor, { estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2020-12-10", prestamoId: "p1" });
+    await almacen.guardar(ESTADOS, portatil, { estado: "prestado", persona: ANA, devolucion: "2020-12-01", prestamoId: "p2" });
+    await almacen.guardar(ESTADOS, proyector, { estado: "prestado", persona: ANA, devolucion: "2020-12-18", prestamoId: "p3" });
+    await almacen.guardar(ESTADOS, camara, { estado: "reservado", persona: ANA, devolucion: "2020-12-02", prestamoId: "p4" });
+    expect(await listarVencidos(almacen, "2020-12-18")).toEqual([
+      { id: portatil, nombre: "Portátil 07", persona: ANA, devolucion: "2020-12-01" },
+      { id: monitor, nombre: "Monitor 03", persona: "luis.gil@empresa.com", devolucion: "2020-12-10" },
+    ]);
   });
 });
 
