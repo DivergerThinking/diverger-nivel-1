@@ -2,7 +2,18 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { entregarEquipo, ErrorDePrestamos, esCuentaDeIT, hoyEnMadrid, listarEquiposConEstado, listarVencidos, SIN_SESION, solicitarEquipo, SOLO_IT } from "./prestamos.js";
+import {
+  entregarEquipo,
+  ErrorDePrestamos,
+  esCuentaDeIT,
+  hoyEnMadrid,
+  listarEquiposConEstado,
+  listarVencidos,
+  prestarEquipo,
+  SIN_SESION,
+  solicitarEquipo,
+  SOLO_IT,
+} from "./prestamos.js";
 
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
 
@@ -49,6 +60,20 @@ export const rutas: FastifyPluginAsync<OpcionesContexto> = (app, { almacen }) =>
       throw error;
     }
     return reply.code(200).send(equipo);
+  });
+
+  // Solo IT presta en el mostrador un equipo disponible a la persona que indica, aunque la devolución ya haya pasado (HU-PRE-03).
+  app.post<{ Params: { id: string } }>("/api/equipos/:id/prestamo", async (request, reply) => {
+    const rechazo = rechazoSiNoEsIT(request, reply);
+    if (rechazo) return rechazo;
+    let equipo;
+    try {
+      equipo = await prestarEquipo(almacen, request.params.id, request.body);
+    } catch (error) {
+      if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+    return reply.code(201).send(equipo);
   });
 
   app.get("/api/prestamos/vencidos", async (request, reply) => {
