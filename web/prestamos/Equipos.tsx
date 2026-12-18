@@ -20,7 +20,7 @@ const COLUMNAS = [
 const mensajeDe = (motivo: unknown) => (motivo instanceof Error ? motivo.message : String(motivo));
 
 /**
- * Equipos (pantalla «prestamos-equipos», HU-ACC-01): quien ha iniciado sesión con Google ve los equipos con su estado
+ * Equipos (pantalla «prestamos-equipos», HU-ACC-01 y HU-INV-02): quien ha iniciado sesión con Google ve los equipos con su estado
  * (GET /api/equipos) y, si está reservado o prestado, la persona y la fecha de devolución.
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {

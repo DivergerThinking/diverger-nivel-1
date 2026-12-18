@@ -93,6 +93,34 @@ describe("GET /api/equipos con el inicio de sesión de Google (HU-ACC-01)", () =
   });
 });
 
+describe("GET /api/equipos: ver los equipos y su estado (HU-INV-02)", () => {
+  it("la empleada ve el «Portátil 07» disponible y el «Proyector 02» prestado a luis.gil@empresa.com con devolución 2099-11-20", async () => {
+    const portatil = await alta("Portátil 07");
+    const proyector = await alta("Proyector 02");
+    await almacen.guardar(ESTADOS, proyector, { estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2099-11-20", prestamoId: "p1" });
+    const respuesta = await verEquipos(`Bearer ${token(ANA)}`);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: portatil, nombre: "Portátil 07", estado: "disponible" },
+      { id: proyector, nombre: "Proyector 02", estado: "prestado", persona: "luis.gil@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("el «Portátil 07» disponible aparece sin persona ni fecha de devolución", async () => {
+    await alta("Portátil 07");
+    const [portatil] = (await verEquipos(`Bearer ${token(ANA)}`)).json<Record<string, unknown>[]>();
+    expect(portatil).toMatchObject({ nombre: "Portátil 07", estado: "disponible" });
+    expect(portatil).not.toHaveProperty("persona");
+    expect(portatil).not.toHaveProperty("devolucion");
+  });
+
+  it("una petición sin token recibe 401 con «Inicia sesión con Google.»", async () => {
+    const respuesta = await verEquipos();
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 const verVencidos = (autorizacion?: string) =>
   app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: autorizacion ? { authorization: autorizacion } : {} });
 
