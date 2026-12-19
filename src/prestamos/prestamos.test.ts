@@ -6,7 +6,7 @@ import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
-import { esFechaReal, hoyEnMadrid, listarVencidos, solicitarEquipo } from "./prestamos.js";
+import { entregarEquipo, esFechaReal, hoyEnMadrid, listarVencidos, solicitarEquipo } from "./prestamos.js";
 
 vi.mock("google-auth-library", () => ({
   // El token de prueba es «<correo>|<cliente OAuth>|<verificado>»: Google rechaza el de otro cliente OAuth.
@@ -183,6 +183,73 @@ describe("POST /api/equipos/{id}/solicitud (HU-PRE-01)", () => {
     const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/solicitud`, payload: { devolucion: "2099-11-20" } });
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("POST /api/equipos/{id}/entrega (HU-PRE-02)", () => {
+  const entrega = (id: string, email: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: token(email) } });
+  const reservar = (id: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: token(ANA) }, payload: { devolucion: "2099-11-20" } });
+
+  it("con «Portátil 07» reservado a ana.perez@empresa.com con devolución 2099-11-20, IT lo entrega y recibe 200 con el equipo prestado a ella con esa devolución", async () => {
+    const portatil = await alta("Portátil 07");
+    expect((await reservar(portatil)).statusCode).toBe(201);
+    const respuesta = await entrega(portatil, IT);
+    expect(respuesta.statusCode).toBe(200);
+    const prestado = { id: portatil, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" };
+    expect(respuesta.json()).toEqual(prestado);
+    expect((await equipos(token(ANA))).json()).toEqual([prestado]);
+  });
+
+  it("con «Portátil 07» disponible, IT recibe 409 «El equipo no está reservado»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await entrega(portatil, IT);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect((await equipos(token(ANA))).json()).toEqual([{ id: portatil, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("con «Portátil 07» ya prestado, IT recibe 409 «El equipo no está reservado»", async () => {
+    const portatil = await alta("Portátil 07");
+    await reservar(portatil);
+    expect((await entrega(portatil, IT)).statusCode).toBe(200);
+    const respuesta = await entrega(portatil, IT);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("entregar el equipo «no-existe» recibe 404 «No existe el equipo»", async () => {
+    const respuesta = await entrega("no-existe", IT);
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 «Solo IT puede hacer esto.» y el equipo sigue reservado", async () => {
+    const portatil = await alta("Portátil 07");
+    await reservar(portatil);
+    const respuesta = await entrega(portatil, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await equipos(token(ANA))).json()).toEqual([
+      { id: portatil, nombre: "Portátil 07", estado: "reservado", persona: ANA, devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("sin token recibe 401 «Inicia sesión con Google.»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/entrega` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("entregarEquipo", () => {
+  it("con dos entregas a la vez del mismo equipo reservado, una lo presta y la otra recibe 409", async () => {
+    const portatil = await alta("Portátil 07");
+    await solicitarEquipo(almacen, ANA, portatil, { devolucion: "2099-11-20" });
+    const resultados = await Promise.all([entregarEquipo(almacen, IT, portatil, IT), entregarEquipo(almacen, IT, portatil, IT)]);
+    expect(resultados.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 });
 
