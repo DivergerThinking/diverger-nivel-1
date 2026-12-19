@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Sesion } from "../pantallas.js";
 import { Mostrador } from "./Mostrador.js";
 import { pantallas } from "./index.js";
@@ -69,6 +69,81 @@ describe("pantalla Mostrador de IT (HU-ACC-02)", () => {
     render(<Mostrador sesion={ANA} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Solo IT puede hacer esto.");
     expect(screen.queryByRole("grid", { name: "Préstamos vencidos" })).toBeNull();
+  });
+});
+
+describe("entregar un equipo reservado en el Mostrador de IT (HU-PRE-02)", () => {
+  const RESERVADO = { id: "eq-3", nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+  const CON_RESERVA = [
+    { id: "eq-1", nombre: "Monitor 03", estado: "disponible" },
+    { id: "eq-2", nombre: "Proyector 01", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-12-01" },
+    RESERVADO,
+  ];
+
+  function apiConEntrega(entrega: { cuerpo: unknown; status?: number }) {
+    return api({
+      "/api/equipos": { cuerpo: CON_RESERVA },
+      "/api/prestamos/vencidos": { cuerpo: [] },
+      "/api/equipos/eq-3/entrega": entrega,
+    });
+  }
+
+  async function entregar() {
+    const formulario = await screen.findByRole("form", { name: "Entregar un equipo" });
+    fireEvent.submit(formulario);
+  }
+
+  it("el técnico entrega «Portátil 07» con el token de su sesión y queda prestado a ana.perez@empresa.com hasta el 2099-11-20", async () => {
+    const prestado = { ...RESERVADO, estado: "prestado" };
+    const fetch = apiConEntrega({ cuerpo: prestado });
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SOPORTE} />);
+    await entregar();
+    expect((await screen.findByRole("status")).textContent).toBe("«Portátil 07» queda prestado a ana.perez@empresa.com hasta el 2099-11-20.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/entrega", { method: "POST", headers: { authorization: "Bearer token-de-soporte" } });
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    expect(await within(tabla).findAllByText("prestado")).toHaveLength(2);
+    expect(within(tabla).queryByText("reservado")).toBeNull();
+  });
+
+  it("lleva las marcas del contrato de pantallas y solo ofrece los equipos reservados", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({ cuerpo: {} }));
+    render(<Mostrador sesion={SOPORTE} />);
+    const formulario = await screen.findByRole("form", { name: "Entregar un equipo" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.entregarEquipo");
+    const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("eq-3");
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["eq-3"]);
+  });
+
+  it("enseña tal cual el 409 de la API «El equipo no está reservado»", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({ cuerpo: { error: "El equipo no está reservado" }, status: 409 }));
+    render(<Mostrador sesion={SOPORTE} />);
+    await entregar();
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está reservado");
+  });
+
+  it("enseña tal cual el 404 de la API «No existe el equipo»", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({ cuerpo: { error: "No existe el equipo" }, status: 404 }));
+    render(<Mostrador sesion={SOPORTE} />);
+    await entregar();
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+  });
+
+  it("enseña tal cual el 403 de la API «Solo IT puede hacer esto.» y el equipo sigue reservado", async () => {
+    vi.stubGlobal("fetch", apiConEntrega({ cuerpo: { error: "Solo IT puede hacer esto." }, status: 403 }));
+    render(<Mostrador sesion={SOPORTE} />);
+    await entregar();
+    expect((await screen.findByRole("alert")).textContent).toBe("Solo IT puede hacer esto.");
+    expect(within(screen.getByRole("grid", { name: "Equipos" })).getByText("reservado")).toBeTruthy();
+  });
+
+  it("sin equipos reservados no ofrece entregar ninguno", async () => {
+    vi.stubGlobal("fetch", api({ "/api/equipos": { cuerpo: EQUIPOS }, "/api/prestamos/vencidos": { cuerpo: [] } }));
+    render(<Mostrador sesion={SOPORTE} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    expect(await within(tabla).findByText("Portátil 07")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Entregar un equipo" })).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 // Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02),
-// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
+// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), su entrega por IT (HU-PRE-02) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
 // importar este fichero.
 import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
@@ -104,6 +104,36 @@ export async function solicitarEquipo(
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     tx.guardar(ACTIVOS, equipoId, { prestamoId: prestamo.id } satisfies PrestamoActivo);
     return { status: 201, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona: email, devolucion } };
+  });
+}
+
+export const NO_RESERVADO = "El equipo no está reservado";
+
+export type ResultadoEntrega = { status: 200; cuerpo: EquipoConEstado } | { status: 403 | 404 | 409; cuerpo: ErrorDeLaApi };
+
+/**
+ * Entrega un equipo reservado: su préstamo activo pasa a prestado con la misma persona y fecha de devolución de la
+ * solicitud. Solo una cuenta de IT; cualquier otra recibe 403 y el equipo sigue reservado. Se lee y se escribe en la
+ * misma transacción, así que un equipo no se entrega dos veces.
+ */
+export async function entregarEquipo(
+  almacen: Almacen,
+  email: string | null | undefined,
+  equipoId: string,
+  correosIT?: string,
+): Promise<ResultadoEntrega> {
+  if (!esCuentaDeIT(email, correosIT)) return { status: 403, cuerpo: { error: SOLO_IT } };
+  return almacen.transaccion<ResultadoEntrega>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+    const activo = await tx.obtener<PrestamoActivo>(ACTIVOS, equipoId);
+    const prestamo = activo ? await tx.obtener<Prestamo>(PRESTAMOS, activo.prestamoId) : undefined;
+    if (!prestamo || prestamo.estado !== "reservado") return { status: 409, cuerpo: { error: NO_RESERVADO } };
+    tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" } satisfies Prestamo);
+    return {
+      status: 200,
+      cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: prestamo.persona, devolucion: prestamo.devolucion },
+    };
   });
 }
 
