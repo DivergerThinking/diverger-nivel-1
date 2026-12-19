@@ -1,5 +1,5 @@
 // Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02),
-// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), su entrega por IT (HU-PRE-02), su devolución (HU-PRE-04) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
+// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), sin prestarlo dos veces a la vez (HU-PRE-05), su entrega por IT (HU-PRE-02), su devolución (HU-PRE-04) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
 // importar este fichero.
 import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
@@ -90,7 +90,25 @@ export async function solicitarEquipo(
     return { status: 400, cuerpo: { error: "La fecha de devolución no es válida" } };
   }
   if (devolucion < hoy) return { status: 400, cuerpo: { error: "La fecha de devolución ya ha pasado" } };
-  return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
+  return ocuparEquipo(almacen, equipoId, email, devolucion, "reservado");
+}
+
+export type ResultadoOcupar = { status: 201; cuerpo: EquipoConEstado } | { status: 404 | 409; cuerpo: ErrorDeLaApi };
+
+/**
+ * El cambio de estado atómico que comparten la solicitud (reservado) y el préstamo en el mostrador (prestado) (HU-PRE-05):
+ * en una sola transacción comprueba que el equipo existe y no tiene un préstamo activo, y crea el préstamo y lo apunta
+ * como el activo del equipo. Con dos peticiones a la vez sobre el mismo equipo, una sale bien y la otra recibe 409
+ * «El equipo no está disponible», así que ningún equipo queda a nombre de dos personas (ADR 0003).
+ */
+export function ocuparEquipo(
+  almacen: Almacen,
+  equipoId: string,
+  persona: string,
+  devolucion: string,
+  estado: "reservado" | "prestado",
+): Promise<ResultadoOcupar> {
+  return almacen.transaccion<ResultadoOcupar>(async (tx) => {
     const equipo = await obtenerEquipo(tx, equipoId);
     if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
     const activo = await tx.obtener<PrestamoActivo>(ACTIVOS, equipoId);
@@ -98,12 +116,10 @@ export async function solicitarEquipo(
       const prestamo = await tx.obtener<Prestamo>(PRESTAMOS, activo.prestamoId);
       if (prestamo && prestamo.estado !== "devuelto") return { status: 409, cuerpo: { error: NO_DISPONIBLE } };
     }
-    const prestamo: Prestamo = {
-      id: randomUUID(), equipoId, persona: email, devolucion, estado: "reservado", creado: new Date().toISOString(),
-    };
+    const prestamo: Prestamo = { id: randomUUID(), equipoId, persona, devolucion, estado, creado: new Date().toISOString() };
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     tx.guardar(ACTIVOS, equipoId, { prestamoId: prestamo.id } satisfies PrestamoActivo);
-    return { status: 201, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona: email, devolucion } };
+    return { status: 201, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado, persona, devolucion } };
   });
 }
 

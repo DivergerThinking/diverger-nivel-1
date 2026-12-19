@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Sesion } from "../pantallas.js";
+import { api, ErrorDeLaApi, type Sesion } from "../pantallas.js";
 import { Aviso, Boton, Campo, EtiquetaEstado, Formulario, Selector, Tabla } from "../kit/index.js";
 
 interface Equipo {
@@ -16,7 +16,8 @@ const mensaje = (motivo: unknown) => (motivo instanceof Error ? motivo.message :
  * Equipos (prestamos-equipos, HU-ACC-01, HU-INV-02, HU-PRE-01, HU-PRE-06): cualquier persona con la sesión iniciada ve los equipos
  * de GET /api/equipos con su nombre y estado y, si están reservados o prestados, la persona y la fecha de devolución. En
  * un equipo disponible escribe la fecha de devolución y lo pide (POST /api/equipos/{id}/solicitud), y queda reservado a
- * su nombre. Si la API falla, su mensaje tal cual.
+ * su nombre. Si la API falla, su mensaje tal cual; con un 409 porque otra petición se lo ha llevado a la vez, la lista se
+ * vuelve a leer y enseña el equipo a nombre de quien lo tiene (HU-PRE-05).
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -51,6 +52,12 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
       })
       .catch((motivo: unknown) => {
         setErrorSolicitud(mensaje(motivo));
+        // Otra petición se lo ha llevado a la vez (HU-PRE-05): se vuelve a leer la lista para ver a nombre de quién está.
+        if (motivo instanceof ErrorDeLaApi && motivo.status === 409) {
+          api<Equipo[]>(sesion, "/api/equipos").then(setEquipos, (error: unknown) => {
+            setError(mensaje(error));
+          });
+        }
       })
       .finally(() => {
         setEnviando(false);

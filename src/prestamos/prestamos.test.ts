@@ -6,7 +6,9 @@ import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
-import { entregarEquipo, esFechaReal, hoyEnMadrid, listarVencidos, registrarDevolucion, solicitarEquipo } from "./prestamos.js";
+import {
+  entregarEquipo, esFechaReal, hoyEnMadrid, listarVencidos, ocuparEquipo, registrarDevolucion, solicitarEquipo,
+} from "./prestamos.js";
 
 vi.mock("google-auth-library", () => ({
   // El token de prueba es «<correo>|<cliente OAuth>|<verificado>»: Google rechaza el de otro cliente OAuth.
@@ -312,6 +314,72 @@ describe("POST /api/equipos/{id}/devolucion (HU-PRE-04)", () => {
     const respuesta = await app.inject({ method: "POST", url: `/api/equipos/${portatil}/devolucion` });
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("evitar que un equipo se preste dos veces a la vez (HU-PRE-05)", () => {
+  const LUIS = "luis.gomez@empresa.com";
+  const solicitud = (id: string, email: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: token(email) }, payload: { devolucion: "2099-11-20" } });
+
+  it("con «Portátil 07» disponible y dos solicitudes simultáneas de ana.perez@empresa.com y luis.gomez@empresa.com, exactamente una es 201 con el equipo reservado y GET /api/equipos lo muestra a nombre de esa persona", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuestas = await Promise.all([solicitud(portatil, ANA), solicitud(portatil, LUIS)]);
+    expect(respuestas.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    const ganadora = respuestas.find((r) => r.statusCode === 201);
+    const reservado = ganadora?.json<{ persona: string }>();
+    expect(reservado).toEqual({ id: portatil, nombre: "Portátil 07", estado: "reservado", persona: reservado?.persona, devolucion: "2099-11-20" });
+    expect([ANA, LUIS]).toContain(reservado?.persona);
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está disponible" });
+    expect((await equipos(token(ANA))).json()).toEqual([reservado]);
+    expect(await almacen.listar("prestamos_activos")).toHaveLength(1);
+  });
+
+  it("con una solicitud de ana.perez@empresa.com y un préstamo en el mostrador a luis.gomez@empresa.com simultáneos, la que no sale bien recibe 409 «El equipo no está disponible» y el equipo queda a nombre de una sola persona", async () => {
+    const portatil = await alta("Portátil 07");
+    const [pedido, mostrador] = await Promise.all([
+      solicitarEquipo(almacen, ANA, portatil, { devolucion: "2099-11-20" }),
+      ocuparEquipo(almacen, portatil, LUIS, "2099-11-20", "prestado"),
+    ]);
+    const resultados = [pedido, mostrador];
+    expect(resultados.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(resultados.find((r) => r.status === 409)?.cuerpo).toEqual({ error: "El equipo no está disponible" });
+    const lista = (await equipos(token(ANA))).json<{ persona: string }[]>();
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).toEqual(resultados.find((r) => r.status === 201)?.cuerpo);
+    expect(await almacen.listar("prestamos_prestamos")).toHaveLength(1);
+  });
+
+  it("con muchas solicitudes simultáneas sobre el mismo equipo, solo una lo reserva", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuestas = await Promise.all(Array.from({ length: 10 }, (_, i) => solicitud(portatil, `persona${String(i)}@empresa.com`)));
+    expect(respuestas.filter((r) => r.statusCode === 201)).toHaveLength(1);
+    expect(respuestas.filter((r) => r.statusCode === 409)).toHaveLength(9);
+    expect(await almacen.listar("prestamos_prestamos")).toHaveLength(1);
+  });
+});
+
+describe("ocuparEquipo", () => {
+  it("presta en el mostrador un equipo disponible a la persona con su devolución", async () => {
+    const portatil = await alta("Portátil 07");
+    expect(await ocuparEquipo(almacen, portatil, ANA, "2099-11-20", "prestado")).toEqual({
+      status: 201, cuerpo: { id: portatil, nombre: "Portátil 07", estado: "prestado", persona: ANA, devolucion: "2099-11-20" },
+    });
+  });
+
+  it("sobre un equipo reservado responde 409 «El equipo no está disponible» y no crea otro préstamo", async () => {
+    const portatil = await alta("Portátil 07");
+    await solicitarEquipo(almacen, ANA, portatil, { devolucion: "2099-11-20" });
+    expect(await ocuparEquipo(almacen, portatil, "luis.gomez@empresa.com", "2099-11-20", "prestado")).toEqual({
+      status: 409, cuerpo: { error: "El equipo no está disponible" },
+    });
+    expect(await almacen.listar("prestamos_prestamos")).toHaveLength(1);
+  });
+
+  it("sobre el equipo «no-existe» responde 404 «No existe el equipo»", async () => {
+    expect(await ocuparEquipo(almacen, "no-existe", ANA, "2099-11-20", "prestado")).toEqual({
+      status: 404, cuerpo: { error: "No existe el equipo" },
+    });
   });
 });
 
