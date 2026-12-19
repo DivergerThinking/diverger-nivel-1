@@ -23,7 +23,8 @@ const mensaje = (motivo: unknown) => (motivo instanceof Error ? motivo.message :
  * Mostrador de IT (prestamos-mostrador, HU-ACC-02, HU-PRE-02): solo IT. Enseña los equipos de GET /api/equipos con su
  * nombre, estado, persona y devolución, y los préstamos vencidos de GET /api/prestamos/vencidos, que solo puede leer IT.
  * El técnico elige un equipo reservado y lo entrega (POST /api/equipos/{id}/entrega): queda prestado con la persona y la
- * devolución de la solicitud. Si la API falla, su mensaje tal cual, como el 403 «Solo IT puede hacer esto.».
+ * devolución de la solicitud. También elige un equipo prestado y apunta su devolución (POST /api/equipos/{id}/devolucion,
+ * HU-PRE-04): queda disponible. Si la API falla, su mensaje tal cual, como el 403 «Solo IT puede hacer esto.».
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -33,6 +34,10 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [entregando, setEntregando] = useState(false);
   const [errorEntrega, setErrorEntrega] = useState<string | null>(null);
   const [entregado, setEntregado] = useState<Equipo | null>(null);
+  const [elegidoPrestado, setElegidoPrestado] = useState<string | null>(null);
+  const [devolviendo, setDevolviendo] = useState(false);
+  const [errorDevolucion, setErrorDevolucion] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
 
   useEffect(() => {
     api<Equipo[]>(sesion, "/api/equipos")
@@ -49,12 +54,16 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
 
   const reservados = (equipos ?? []).filter((e) => e.estado === "reservado");
   const id = reservados.some((e) => e.id === elegido) ? elegido : (reservados[0]?.id ?? null);
+  const prestados = (equipos ?? []).filter((e) => e.estado === "prestado");
+  const idPrestado = prestados.some((e) => e.id === elegidoPrestado) ? elegidoPrestado : (prestados[0]?.id ?? null);
 
   function entregar() {
     if (!id) return;
     setEntregando(true);
     setErrorEntrega(null);
     setEntregado(null);
+    setErrorDevolucion(null);
+    setDevuelto(null);
     api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(id)}/entrega`, { metodo: "POST" })
       .then((equipo) => {
         setEntregado(equipo);
@@ -65,6 +74,27 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       })
       .finally(() => {
         setEntregando(false);
+      });
+  }
+
+  function devolver() {
+    if (!idPrestado) return;
+    setDevolviendo(true);
+    setErrorDevolucion(null);
+    setDevuelto(null);
+    setErrorEntrega(null);
+    setEntregado(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(idPrestado)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setDevuelto(equipo);
+        setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+        setVencidos((actuales) => actuales && actuales.filter((v) => v.id !== equipo.id));
+      })
+      .catch((motivo: unknown) => {
+        setErrorDevolucion(mensaje(motivo));
+      })
+      .finally(() => {
+        setDevolviendo(false);
       });
   }
 
@@ -112,6 +142,22 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
           {`«${entregado.nombre}» queda prestado a ${entregado.persona ?? ""} hasta el ${entregado.devolucion ?? ""}.`}
         </Aviso>
       )}
+      {equipos && prestados.length > 0 && (
+        <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.registrarDevolucion" alEnviar={devolver}>
+          <Selector
+            etiqueta="Equipo prestado"
+            nombre="id"
+            opciones={prestados.map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }))}
+            valor={idPrestado}
+            alCambiar={setElegidoPrestado}
+          />
+          <Boton variante="primario" enviar desactivado={devolviendo}>
+            Apuntar devolución
+          </Boton>
+        </Formulario>
+      )}
+      {errorDevolucion && <Aviso tipo="error">{errorDevolucion}</Aviso>}
+      {devuelto && <Aviso tipo="exito">{`«${devuelto.nombre}» queda disponible.`}</Aviso>}
       {vencidos && (
         <Tabla
           etiqueta="Préstamos vencidos"
