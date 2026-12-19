@@ -154,6 +154,45 @@ describe("pedir un equipo en la pantalla Equipos (HU-PRE-01)", () => {
   });
 });
 
+describe("pedir a la vez que otra persona en la pantalla Equipos (HU-PRE-05)", () => {
+  it("si otra petición se ha llevado «Portátil 07» a la vez, enseña tal cual el 409 «El equipo no está disponible» y la lista lo muestra a nombre de quien lo tiene", async () => {
+    const antes = [{ id: "eq-1", nombre: "Portátil 07", estado: "disponible" }];
+    const despues = [{ id: "eq-1", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }];
+    let lecturas = 0;
+    const fetch = vi.fn((ruta: string) => {
+      if (ruta.endsWith("/solicitud")) return Promise.resolve(respuesta({ error: "El equipo no está disponible" }, 409));
+      lecturas += 1;
+      return Promise.resolve(respuesta(lecturas === 1 ? antes : despues));
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={ANA} />);
+    const formulario = await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(within(formulario).getByLabelText("Fecha de devolución"), { target: { value: "2099-11-20" } });
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está disponible");
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    expect(await within(tabla).findByText("luis.gomez@empresa.com")).toBeTruthy();
+    expect(within(tabla).getByText("reservado")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-1/solicitud", expect.objectContaining({
+      method: "POST", headers: { authorization: "Bearer token-de-ana", "content-type": "application/json" },
+    }));
+    expect(fetch).toHaveBeenLastCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-ana" } });
+    expect(screen.queryByRole("form", { name: "Pedir un equipo" })).toBeNull();
+  });
+
+  it("con otro error de la API no vuelve a leer la lista", async () => {
+    const fetch = vi.fn((ruta: string) =>
+      Promise.resolve(ruta.endsWith("/solicitud")
+        ? respuesta({ error: "No existe el equipo" }, 404)
+        : respuesta([{ id: "eq-1", nombre: "Portátil 07", estado: "disponible" }])));
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={ANA} />);
+    fireEvent.submit(await screen.findByRole("form", { name: "Pedir un equipo" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+    expect(fetch.mock.calls.filter(([ruta]) => ruta === "/api/equipos")).toHaveLength(1);
+  });
+});
+
 describe("visibilidad de prestamos-equipos", () => {
   it("la ve cualquier persona con la sesión iniciada", () => {
     const equipos = pantallas.find((p) => p.id === "prestamos-equipos");
