@@ -1,5 +1,5 @@
 // Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02),
-// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), sin prestarlo dos veces a la vez (HU-PRE-05), su entrega por IT (HU-PRE-02), su devolución (HU-PRE-04) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
+// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), sin prestarlo dos veces a la vez (HU-PRE-05), su entrega por IT (HU-PRE-02), el préstamo en el mostrador (HU-PRE-03), su devolución (HU-PRE-04) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
 // importar este fichero.
 import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
@@ -121,6 +121,41 @@ export function ocuparEquipo(
     tx.guardar(ACTIVOS, equipoId, { prestamoId: prestamo.id } satisfies PrestamoActivo);
     return { status: 201, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado, persona, devolucion } };
   });
+}
+
+/** El cuerpo de POST /api/equipos/{id}/prestamo tal como llega, sin validar. */
+interface CuerpoPrestamo {
+  persona?: unknown;
+  devolucion?: unknown;
+}
+
+export type ResultadoPrestamo =
+  | { status: 201; cuerpo: EquipoConEstado }
+  | { status: 400 | 403 | 404 | 409; cuerpo: ErrorDeLaApi };
+
+/**
+ * Presta en el mostrador un equipo disponible a la persona indicada hasta la fecha de devolución (HU-PRE-03). Solo una
+ * cuenta de IT; cualquier otra recibe 403 y el equipo sigue disponible. La fecha tiene que ser real, pero puede ser
+ * anterior a hoy (IT apunta préstamos con retraso), y entonces el préstamo aparece ya entre los vencidos. Comparte con la
+ * solicitud la transacción que impide prestar un equipo dos veces (HU-PRE-05).
+ */
+export async function prestarEquipo(
+  almacen: Almacen,
+  email: string | null | undefined,
+  equipoId: string,
+  cuerpo: unknown,
+  correosIT?: string,
+): Promise<ResultadoPrestamo> {
+  if (!esCuentaDeIT(email, correosIT)) return { status: 403, cuerpo: { error: SOLO_IT } };
+  const { persona, devolucion }: CuerpoPrestamo = cuerpo && typeof cuerpo === "object" ? cuerpo : {};
+  const falta = (valor: unknown) => valor === undefined || valor === null || (typeof valor === "string" && valor.trim() === "");
+  if (falta(persona) || falta(devolucion) || typeof persona !== "string") {
+    return { status: 400, cuerpo: { error: "Faltan la persona o la fecha de devolución" } };
+  }
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+    return { status: 400, cuerpo: { error: "La fecha de devolución no es válida" } };
+  }
+  return ocuparEquipo(almacen, equipoId, persona.trim(), devolucion, "prestado");
 }
 
 export const NO_RESERVADO = "El equipo no está reservado";
