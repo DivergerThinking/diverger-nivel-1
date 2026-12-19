@@ -13,7 +13,7 @@ interface Equipo {
 const mensaje = (motivo: unknown) => (motivo instanceof Error ? motivo.message : String(motivo));
 
 /**
- * Equipos (prestamos-equipos, HU-ACC-01, HU-INV-02, HU-PRE-01): cualquier persona con la sesión iniciada ve los equipos
+ * Equipos (prestamos-equipos, HU-ACC-01, HU-INV-02, HU-PRE-01, HU-PRE-06): cualquier persona con la sesión iniciada ve los equipos
  * de GET /api/equipos con su nombre y estado y, si están reservados o prestados, la persona y la fecha de devolución. En
  * un equipo disponible escribe la fecha de devolución y lo pide (POST /api/equipos/{id}/solicitud), y queda reservado a
  * su nombre. Si la API falla, su mensaje tal cual.
