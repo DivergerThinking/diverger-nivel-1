@@ -1,5 +1,5 @@
 // Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02),
-// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), su entrega por IT (HU-PRE-02) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
+// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), su entrega por IT (HU-PRE-02), su devolución (HU-PRE-04) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
 // importar este fichero.
 import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
@@ -134,6 +134,34 @@ export async function entregarEquipo(
       status: 200,
       cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "prestado", persona: prestamo.persona, devolucion: prestamo.devolucion },
     };
+  });
+}
+
+export const NO_PRESTADO = "El equipo no está prestado";
+
+export type ResultadoDevolucion = { status: 200; cuerpo: EquipoConEstado } | { status: 403 | 404 | 409; cuerpo: ErrorDeLaApi };
+
+/**
+ * Apunta la devolución de un equipo prestado: su préstamo pasa a devuelto (queda en el historial) y el equipo deja de
+ * tener préstamo activo, así que queda disponible, sin persona ni fecha. Solo una cuenta de IT; cualquier otra recibe 403
+ * y el equipo sigue prestado. Se lee y se escribe en la misma transacción, así que un equipo no se devuelve dos veces.
+ */
+export async function registrarDevolucion(
+  almacen: Almacen,
+  email: string | null | undefined,
+  equipoId: string,
+  correosIT?: string,
+): Promise<ResultadoDevolucion> {
+  if (!esCuentaDeIT(email, correosIT)) return { status: 403, cuerpo: { error: SOLO_IT } };
+  return almacen.transaccion<ResultadoDevolucion>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+    const activo = await tx.obtener<PrestamoActivo>(ACTIVOS, equipoId);
+    const prestamo = activo ? await tx.obtener<Prestamo>(PRESTAMOS, activo.prestamoId) : undefined;
+    if (!prestamo || prestamo.estado !== "prestado") return { status: 409, cuerpo: { error: NO_PRESTADO } };
+    tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" } satisfies Prestamo);
+    tx.borrar(ACTIVOS, equipoId);
+    return { status: 200, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "disponible" } };
   });
 }
 

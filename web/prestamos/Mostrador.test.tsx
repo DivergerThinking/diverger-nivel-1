@@ -147,6 +147,82 @@ describe("entregar un equipo reservado en el Mostrador de IT (HU-PRE-02)", () =>
   });
 });
 
+describe("apuntar la devolución de un equipo prestado en el Mostrador de IT (HU-PRE-04)", () => {
+  const PRESTADO = { id: "eq-3", nombre: "Portátil 07", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+  const CON_PRESTAMO = [
+    { id: "eq-1", nombre: "Monitor 03", estado: "disponible" },
+    { id: "eq-2", nombre: "Proyector 01", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-12-01" },
+    PRESTADO,
+  ];
+
+  function apiConDevolucion(devolucion: { cuerpo: unknown; status?: number }) {
+    return api({
+      "/api/equipos": { cuerpo: CON_PRESTAMO },
+      "/api/prestamos/vencidos": { cuerpo: [] },
+      "/api/equipos/eq-3/devolucion": devolucion,
+    });
+  }
+
+  async function devolver() {
+    const formulario = await screen.findByRole("form", { name: "Apuntar una devolución" });
+    fireEvent.submit(formulario);
+  }
+
+  it("el técnico apunta la devolución de «Portátil 07» con el token de su sesión y queda disponible, sin persona ni fecha", async () => {
+    const fetch = apiConDevolucion({ cuerpo: { id: "eq-3", nombre: "Portátil 07", estado: "disponible" } });
+    vi.stubGlobal("fetch", fetch);
+    render(<Mostrador sesion={SOPORTE} />);
+    await devolver();
+    expect((await screen.findByRole("status")).textContent).toBe("«Portátil 07» queda disponible.");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-soporte" } });
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    expect(await within(tabla).findAllByText("disponible")).toHaveLength(2);
+    expect(within(tabla).queryByText("prestado")).toBeNull();
+    expect(within(tabla).queryByText("ana.perez@empresa.com")).toBeNull();
+    expect(within(tabla).queryByText("2099-11-20")).toBeNull();
+  });
+
+  it("lleva las marcas del contrato de pantallas y solo ofrece los equipos prestados", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion({ cuerpo: {} }));
+    render(<Mostrador sesion={SOPORTE} />);
+    const formulario = await screen.findByRole("form", { name: "Apuntar una devolución" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.registrarDevolucion");
+    const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("eq-3");
+    expect([...(selector?.options ?? [])].map((o) => o.value).filter(Boolean)).toEqual(["eq-3"]);
+  });
+
+  it("enseña tal cual el 409 de la API «El equipo no está prestado»", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion({ cuerpo: { error: "El equipo no está prestado" }, status: 409 }));
+    render(<Mostrador sesion={SOPORTE} />);
+    await devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe("El equipo no está prestado");
+  });
+
+  it("enseña tal cual el 404 de la API «No existe el equipo»", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion({ cuerpo: { error: "No existe el equipo" }, status: 404 }));
+    render(<Mostrador sesion={SOPORTE} />);
+    await devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe("No existe el equipo");
+  });
+
+  it("enseña tal cual el 403 de la API «Solo IT puede hacer esto.» y el equipo sigue prestado", async () => {
+    vi.stubGlobal("fetch", apiConDevolucion({ cuerpo: { error: "Solo IT puede hacer esto." }, status: 403 }));
+    render(<Mostrador sesion={SOPORTE} />);
+    await devolver();
+    expect((await screen.findByRole("alert")).textContent).toBe("Solo IT puede hacer esto.");
+    expect(within(screen.getByRole("grid", { name: "Equipos" })).getByText("prestado")).toBeTruthy();
+  });
+
+  it("sin equipos prestados no ofrece apuntar ninguna devolución", async () => {
+    vi.stubGlobal("fetch", api({ "/api/equipos": { cuerpo: [{ id: "eq-2", nombre: "Portátil 07", estado: "disponible" }] }, "/api/prestamos/vencidos": { cuerpo: [] } }));
+    render(<Mostrador sesion={SOPORTE} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    expect(await within(tabla).findByText("Portátil 07")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Apuntar una devolución" })).toBeNull();
+  });
+});
+
 describe("visibilidad de prestamos-mostrador", () => {
   const mostrador = pantallas.find((p) => p.id === "prestamos-mostrador");
 
