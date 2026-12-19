@@ -122,6 +122,30 @@ describe("pedir un equipo en la pantalla Equipos (HU-PRE-01)", () => {
     expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-1/solicitud", expect.objectContaining({ method: "POST", body: "{}" }));
   });
 
+  it("con devolución 2026-02-30 enseña tal cual el 400 «La fecha de devolución no es válida» (HU-PRE-06)", async () => {
+    const fetch = apiConSolicitud({ cuerpo: { error: "La fecha de devolución no es válida" }, status: 400 });
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={ANA} />);
+    const formulario = await screen.findByRole("form", { name: "Pedir un equipo" });
+    fireEvent.change(within(formulario).getByLabelText("Fecha de devolución"), { target: { value: "2026-02-30" } });
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución no es válida");
+  });
+
+  it("con una devolución pasada enseña tal cual el 400 «La fecha de devolución ya ha pasado» y el equipo sigue disponible (HU-PRE-06)", async () => {
+    const fetch = apiConSolicitud({ cuerpo: { error: "La fecha de devolución ya ha pasado" }, status: 400 });
+    vi.stubGlobal("fetch", fetch);
+    render(<Equipos sesion={ANA} />);
+    await pedir("2020-11-20", "eq-2");
+    expect((await screen.findByRole("alert")).textContent).toBe("La fecha de devolución ya ha pasado");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/solicitud", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ devolucion: "2020-11-20" }),
+    }));
+    expect(screen.queryByRole("status")).toBeNull();
+    const tabla = screen.getByRole("grid", { name: "Equipos" });
+    expect(within(tabla).getAllByText("disponible")).toHaveLength(2);
+  });
+
   it("sin equipos disponibles no ofrece pedir ninguno", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(respuesta([DISPONIBLES[2]]))));
     render(<Equipos sesion={ANA} />);
