@@ -6,6 +6,7 @@ import { verificadorGoogle } from "../../lib/auth.js";
 import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
+import { hoyEnMadrid, listarVencidos } from "./prestamos.js";
 
 vi.mock("google-auth-library", () => ({
   // El token de prueba es «<correo>|<cliente OAuth>|<verificado>»: Google rechaza el de otro cliente OAuth.
@@ -80,6 +81,74 @@ describe("GET /api/equipos (HU-ACC-01)", () => {
     const respuesta = await equipos(token(ANA, CLIENTE, "no"));
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("operaciones de IT (HU-ACC-02)", () => {
+  const vencidos = (authorization: string) =>
+    app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: { authorization } });
+
+  it("con CORREOS_IT «it@empresa.com,Soporte@empresa.com», soporte@empresa.com recibe 200 con la lista de préstamos vencidos", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com,Soporte@empresa.com");
+    const monitor = await alta("Monitor 03");
+    await almacen.guardar("prestamos_prestamos", "p-1", {
+      id: "p-1", equipoId: monitor, persona: ANA, devolucion: "2020-11-20", estado: "prestado", creado: "2020-11-01T10:00:00.000Z",
+    });
+    await almacen.guardar("prestamos_activos", monitor, { prestamoId: "p-1" });
+    const respuesta = await vencidos(token("soporte@empresa.com"));
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([{ id: monitor, nombre: "Monitor 03", persona: ANA, devolucion: "2020-11-20" }]);
+  });
+
+  it("la empleada ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 «Solo IT puede hacer esto.» al consultar los vencidos", async () => {
+    const respuesta = await vencidos(token(ANA));
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("la empleada ana.perez@empresa.com recibe 403 «Solo IT puede hacer esto.» en POST /api/equipos y el equipo no se crea", async () => {
+    const respuesta = await app.inject({
+      method: "POST", url: "/api/equipos", headers: { authorization: token(ANA) }, payload: { nombre: "Monitor 03" },
+    });
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await equipos(token(ANA))).json()).toEqual([]);
+  });
+});
+
+describe("listarVencidos", () => {
+  it("da los prestados con devolución anterior a hoy, del más antiguo al más reciente, sin los reservados ni los que vencen hoy", async () => {
+    const monitor = await alta("Monitor 03");
+    const portatil = await alta("Portátil 07");
+    const proyector = await alta("Proyector 01");
+    const raton = await alta("Ratón 02");
+    const tablet = await alta("Tablet 01");
+    const prestamo = (id: string, equipoId: string, devolucion: string, estado: string) =>
+      almacen.guardar("prestamos_prestamos", id, { id, equipoId, persona: ANA, devolucion, estado, creado: "2020-01-01T10:00:00.000Z" });
+    await prestamo("p-1", portatil, "2020-12-10", "prestado");
+    await prestamo("p-2", monitor, "2020-12-01", "prestado");
+    await prestamo("p-3", proyector, "2099-11-20", "prestado");
+    await prestamo("p-4", raton, "2020-12-01", "reservado");
+    await prestamo("p-5", tablet, "2020-12-19", "prestado");
+    await prestamo("p-6", tablet, "2020-11-01", "devuelto");
+    expect(await listarVencidos(almacen, IT, "2020-12-19")).toEqual({
+      status: 200,
+      cuerpo: [
+        { id: monitor, nombre: "Monitor 03", persona: ANA, devolucion: "2020-12-01" },
+        { id: portatil, nombre: "Portátil 07", persona: ANA, devolucion: "2020-12-10" },
+      ],
+    });
+  });
+
+  it("a una cuenta que no es de IT le responde 403 «Solo IT puede hacer esto.»", async () => {
+    expect(await listarVencidos(almacen, ANA, "2020-12-19")).toEqual({ status: 403, cuerpo: { error: "Solo IT puede hacer esto." } });
+  });
+});
+
+describe("hoyEnMadrid", () => {
+  it("es el día en Madrid, que ya ha cambiado cuando en UTC aún es el día anterior", () => {
+    expect(hoyEnMadrid(new Date("2020-12-18T23:30:00.000Z"))).toBe("2020-12-19");
+    expect(hoyEnMadrid(new Date("2020-12-19T12:00:00.000Z"))).toBe("2020-12-19");
   });
 });
 
