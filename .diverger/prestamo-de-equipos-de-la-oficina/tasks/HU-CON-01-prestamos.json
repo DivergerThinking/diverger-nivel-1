@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-CON-01-prestamos",
+  "title": "Préstamos: ver los préstamos vencidos (HU-CON-01)",
+  "status": "pending",
+  "story": "HU-CON-01",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "screens": [{ "id": "prestamos-vencidos", "operations": ["prestamos.listarVencidos"] }],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-PRE-03-prestamos", "HU-PRE-02-prestamos", "HU-ACC-02-equipos", "HU-ACC-02-prestamos"]
+}
