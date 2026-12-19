@@ -1,5 +1,5 @@
 // Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02),
-// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), sin prestarlo dos veces a la vez (HU-PRE-05), su entrega por IT (HU-PRE-02), el préstamo en el mostrador (HU-PRE-03), su devolución (HU-PRE-04) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
+// la solicitud de un equipo con su fecha de devolución validada (HU-PRE-01, HU-PRE-06), sin prestarlo dos veces a la vez (HU-PRE-05), su entrega por IT (HU-PRE-02), el préstamo en el mostrador (HU-PRE-03), su devolución (HU-PRE-04) y los préstamos vencidos y el historial de un equipo, solo de IT (HU-ACC-02, HU-CON-01, HU-CON-02). Los demás contextos no pueden
 // importar este fichero.
 import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
@@ -8,6 +8,7 @@ import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
 export type Vencido = components["schemas"]["Vencido"];
+export type EntradaHistorial = components["schemas"]["EntradaHistorial"];
 type ErrorDeLaApi = components["schemas"]["Error"];
 
 /** Un préstamo, con su estado (contexto.md, «Modelo»). */
@@ -236,4 +237,28 @@ export async function listarVencidos(
     .sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.creado.localeCompare(b.creado))
     .map((p) => ({ id: p.equipoId, nombre: nombreDe.get(p.equipoId) ?? "", persona: p.persona, devolucion: p.devolucion }));
   return { status: 200, cuerpo: vencidos };
+}
+
+export type ResultadoHistorial = { status: 200; cuerpo: EntradaHistorial[] } | { status: 403 | 404; cuerpo: ErrorDeLaApi };
+
+/**
+ * Todos los préstamos de un equipo, del más reciente al más antiguo, con su persona, fecha de devolución y estado
+ * (HU-CON-02). Si dos se crearon en el mismo instante, el que no está devuelto va primero: un equipo solo tiene un
+ * préstamo activo, y los devueltos son anteriores a él. Solo una cuenta de IT; cualquier otra recibe 403.
+ */
+export async function obtenerHistorial(
+  almacen: Almacen,
+  email: string | null | undefined,
+  equipoId: string,
+  correosIT?: string,
+): Promise<ResultadoHistorial> {
+  if (!esCuentaDeIT(email, correosIT)) return { status: 403, cuerpo: { error: SOLO_IT } };
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+  const devuelto = (p: Prestamo) => (p.estado === "devuelto" ? 1 : 0);
+  const historial = (await almacen.listar<Prestamo>(PRESTAMOS))
+    .filter((p) => p.equipoId === equipoId)
+    .sort((a, b) => b.creado.localeCompare(a.creado) || devuelto(a) - devuelto(b))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
+  return { status: 200, cuerpo: historial };
 }

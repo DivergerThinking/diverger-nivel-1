@@ -7,7 +7,8 @@ import { almacenEnMemoria, type Almacen } from "../../lib/datos.js";
 import { rutas as rutasDeEquipos } from "../equipos/index.js";
 import { listarEquiposConEstado, rutas } from "./index.js";
 import {
-  entregarEquipo, esFechaReal, hoyEnMadrid, listarVencidos, ocuparEquipo, prestarEquipo, registrarDevolucion, solicitarEquipo,
+  entregarEquipo, esFechaReal, hoyEnMadrid, listarVencidos, obtenerHistorial, ocuparEquipo, prestarEquipo, registrarDevolucion,
+  solicitarEquipo,
 } from "./prestamos.js";
 
 vi.mock("google-auth-library", () => ({
@@ -653,6 +654,83 @@ describe("listarVencidos", () => {
 
   it("a una cuenta que no es de IT le responde 403 «Solo IT puede hacer esto.»", async () => {
     expect(await listarVencidos(almacen, ANA, "2020-12-19")).toEqual({ status: 403, cuerpo: { error: "Solo IT puede hacer esto." } });
+  });
+});
+
+describe("GET /api/equipos/{id}/historial (HU-CON-02)", () => {
+  const LUIS = "luis.gomez@empresa.com";
+  const historial = (id: string, email: string) =>
+    app.inject({ method: "GET", url: `/api/equipos/${id}/historial`, headers: { authorization: token(email) } });
+
+  it("con «Portátil 07» prestado y devuelto por luis.gomez@empresa.com con devolución 2026-11-01 y ahora reservado a ana.perez@empresa.com con devolución 2099-11-20, IT ve primero el de ana.perez@empresa.com reservado y después el de luis.gomez@empresa.com devuelto", async () => {
+    const portatil = await alta("Portátil 07");
+    await app.inject({
+      method: "POST", url: `/api/equipos/${portatil}/prestamo`, headers: { authorization: token(IT) }, payload: { persona: LUIS, devolucion: "2026-11-01" },
+    });
+    await app.inject({ method: "POST", url: `/api/equipos/${portatil}/devolucion`, headers: { authorization: token(IT) } });
+    await app.inject({
+      method: "POST", url: `/api/equipos/${portatil}/solicitud`, headers: { authorization: token(ANA) }, payload: { devolucion: "2099-11-20" },
+    });
+    const respuesta = await historial(portatil, IT);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { persona: ANA, devolucion: "2099-11-20", estado: "reservado" },
+      { persona: LUIS, devolucion: "2026-11-01", estado: "devuelto" },
+    ]);
+  });
+
+  it("un equipo que nunca se ha prestado tiene el historial vacío", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await historial(portatil, IT);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("el historial del equipo «no-existe» recibe 404 con {\"error\": \"No existe el equipo\"}", async () => {
+    const respuesta = await historial("no-existe", IT);
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("la empleada ana.perez@empresa.com, que no está en CORREOS_IT, recibe 403 con {\"error\": \"Solo IT puede hacer esto.\"} al consultar el historial de «Portátil 07»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await historial(portatil, ANA);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("sin token recibe 401 «Inicia sesión con Google.»", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await app.inject({ method: "GET", url: `/api/equipos/${portatil}/historial` });
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("obtenerHistorial", () => {
+  it("da solo los préstamos del equipo, del más reciente al más antiguo, y con el mismo instante el no devuelto primero", async () => {
+    const portatil = await alta("Portátil 07");
+    const monitor = await alta("Monitor 03");
+    const prestamo = (id: string, equipoId: string, persona: string, estado: string, creado: string) =>
+      almacen.guardar("prestamos_prestamos", id, { id, equipoId, persona, devolucion: "2020-11-01", estado, creado });
+    await prestamo("p-1", portatil, "uno@empresa.com", "devuelto", "2020-01-01T10:00:00.000Z");
+    await prestamo("p-2", portatil, "tres@empresa.com", "devuelto", "2020-03-01T10:00:00.000Z");
+    await prestamo("p-3", portatil, "dos@empresa.com", "devuelto", "2020-02-01T10:00:00.000Z");
+    await prestamo("p-4", portatil, "cuatro@empresa.com", "prestado", "2020-03-01T10:00:00.000Z");
+    await prestamo("p-5", monitor, ANA, "prestado", "2020-04-01T10:00:00.000Z");
+    expect(await obtenerHistorial(almacen, IT, portatil)).toEqual({
+      status: 200,
+      cuerpo: [
+        { persona: "cuatro@empresa.com", devolucion: "2020-11-01", estado: "prestado" },
+        { persona: "tres@empresa.com", devolucion: "2020-11-01", estado: "devuelto" },
+        { persona: "dos@empresa.com", devolucion: "2020-11-01", estado: "devuelto" },
+        { persona: "uno@empresa.com", devolucion: "2020-11-01", estado: "devuelto" },
+      ],
+    });
+  });
+
+  it("a una cuenta que no es de IT le responde 403 «Solo IT puede hacer esto.», aunque el equipo no exista", async () => {
+    expect(await obtenerHistorial(almacen, ANA, "no-existe")).toEqual({ status: 403, cuerpo: { error: "Solo IT puede hacer esto." } });
   });
 });
 
