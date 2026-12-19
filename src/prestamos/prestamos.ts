@@ -1,7 +1,9 @@
-// Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02) y
-// los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden importar este fichero.
+// Lógica interna del contexto «prestamos»: el estado de cada equipo según su préstamo activo (HU-ACC-01, HU-INV-02),
+// la solicitud de un equipo (HU-PRE-01) y los préstamos vencidos, solo de IT (HU-ACC-02). Los demás contextos no pueden
+// importar este fichero.
+import { randomUUID } from "node:crypto";
 import type { Almacen } from "../../lib/datos.js";
-import { esCuentaDeIT, listarEquipos, SOLO_IT } from "../equipos/index.js";
+import { esCuentaDeIT, listarEquipos, obtenerEquipo, SOLO_IT } from "../equipos/index.js";
 import type { components } from "./api.gen.js";
 
 export type EquipoConEstado = components["schemas"]["Equipo"];
@@ -49,6 +51,60 @@ export async function listarEquiposConEstado(almacen: Almacen): Promise<EquipoCo
 /** El día de hoy en Madrid (zona Europe/Madrid), como AAAA-MM-DD. */
 export function hoyEnMadrid(ahora: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(ahora);
+}
+
+/** Si el texto es una fecha AAAA-MM-DD que existe en el calendario (2026-02-30 no existe). */
+export function esFechaReal(texto: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
+
+export type ResultadoSolicitud =
+  | { status: 201; cuerpo: EquipoConEstado }
+  | { status: 400 | 401 | 404 | 409; cuerpo: ErrorDeLaApi };
+
+/**
+ * Pide un equipo disponible: queda reservado a nombre del correo de la sesión hasta la fecha de devolución, que tiene
+ * que ser una fecha real no anterior a hoy en Madrid. El préstamo activo se crea en la misma transacción que comprueba
+ * que no hay otro, así que un equipo no se reserva dos veces (ADR 0003).
+ */
+export async function solicitarEquipo(
+  almacen: Almacen,
+  email: string | null | undefined,
+  equipoId: string,
+  cuerpo: unknown,
+  hoy: string = hoyEnMadrid(),
+): Promise<ResultadoSolicitud> {
+  if (!email) return { status: 401, cuerpo: { error: "Inicia sesión con Google." } };
+  const devolucion = cuerpo && typeof cuerpo === "object" ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
+  if (devolucion === undefined || devolucion === null || devolucion === "") {
+    return { status: 400, cuerpo: { error: "Falta la fecha de devolución" } };
+  }
+  if (typeof devolucion !== "string" || !esFechaReal(devolucion)) {
+    return { status: 400, cuerpo: { error: "La fecha de devolución no es válida" } };
+  }
+  if (devolucion < hoy) return { status: 400, cuerpo: { error: "La fecha de devolución ya ha pasado" } };
+  return almacen.transaccion<ResultadoSolicitud>(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) return { status: 404, cuerpo: { error: NO_EXISTE } };
+    const activo = await tx.obtener<PrestamoActivo>(ACTIVOS, equipoId);
+    if (activo) {
+      const prestamo = await tx.obtener<Prestamo>(PRESTAMOS, activo.prestamoId);
+      if (prestamo && prestamo.estado !== "devuelto") return { status: 409, cuerpo: { error: NO_DISPONIBLE } };
+    }
+    const prestamo: Prestamo = {
+      id: randomUUID(), equipoId, persona: email, devolucion, estado: "reservado", creado: new Date().toISOString(),
+    };
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+    tx.guardar(ACTIVOS, equipoId, { prestamoId: prestamo.id } satisfies PrestamoActivo);
+    return { status: 201, cuerpo: { id: equipo.id, nombre: equipo.nombre, estado: "reservado", persona: email, devolucion } };
+  });
 }
 
 export type ResultadoVencidos = { status: 200; cuerpo: Vencido[] } | { status: 403; cuerpo: ErrorDeLaApi };
