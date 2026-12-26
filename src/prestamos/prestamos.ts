@@ -45,6 +45,7 @@ export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
 export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
+export const NO_RESERVADO = "El equipo no está reservado";
 
 /** Un error de una operación del contexto, con el código y el mensaje que responde la API. */
 export class ErrorDePrestamos extends Error {
@@ -141,6 +142,26 @@ export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: s
     const prestamo: DocumentoPrestamo = { id: randomUUID(), equipoId, persona, devolucion: fecha, estado: "reservado", inicio: reloj().toISOString() };
     const estado: DocumentoEstadoEquipo = { equipoId, estado: "reservado", persona, devolucion: fecha, prestamoId: prestamo.id };
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+    tx.guardar(ESTADOS, equipoId, estado);
+    return equipoConEstado(equipo.id, equipo.nombre, estado);
+  });
+}
+
+/**
+ * Una entrega: el equipo reservado pasa a prestado con la misma persona y fecha de devolución, y su Préstamo también.
+ * El estado se lee y se escribe en una sola transacción, así que un equipo no se entrega si ya no está reservado.
+ */
+export async function entregarEquipo(almacen: Almacen, equipoId: string): Promise<Equipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const guardado = await tx.obtener<DocumentoEstadoEquipo>(ESTADOS, equipoId);
+    if (guardado?.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    const estado: DocumentoEstadoEquipo = { ...guardado, estado: "prestado" };
+    if (guardado.prestamoId !== undefined) {
+      const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, guardado.prestamoId);
+      if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" });
+    }
     tx.guardar(ESTADOS, equipoId, estado);
     return equipoConEstado(equipo.id, equipo.nombre, estado);
   });
