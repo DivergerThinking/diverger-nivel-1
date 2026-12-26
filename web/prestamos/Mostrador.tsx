@@ -22,7 +22,8 @@ interface Equipo {
  * préstamos vencidos con GET /api/prestamos/vencidos, que responde 403 «Solo IT puede hacer esto.» a quien no es de IT,
  * y los equipos con GET /api/equipos, con su nombre, estado, persona y devolución. IT elige un equipo reservado y lo
  * entrega con POST /api/equipos/{id}/entrega; el equipo queda prestado en la lista. También elige uno disponible,
- * escribe la persona y la fecha de devolución y lo presta en el mostrador con POST /api/equipos/{id}/prestamo. Si la API
+ * escribe la persona y la fecha de devolución y lo presta en el mostrador con POST /api/equipos/{id}/prestamo. Y elige
+ * uno prestado y apunta su devolución con POST /api/equipos/{id}/devolucion; queda disponible en la lista. Si la API
  * falla, enseña su mensaje tal cual.
  */
 export function Mostrador({ sesion }: { sesion: Sesion }) {
@@ -39,6 +40,10 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const [prestando, setPrestando] = useState(false);
   const [errorPrestamo, setErrorPrestamo] = useState<string | null>(null);
   const [prestado, setPrestado] = useState<Equipo | null>(null);
+  const [elegidoParaDevolver, setElegidoParaDevolver] = useState<string | null>(null);
+  const [devolviendo, setDevolviendo] = useState(false);
+  const [errorDevolucion, setErrorDevolucion] = useState<string | null>(null);
+  const [devuelto, setDevuelto] = useState<Equipo | null>(null);
 
   useEffect(() => {
     const fallo = (motivo: unknown) => {
@@ -55,6 +60,28 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible");
   // Igual para prestar: sin elegir, o si el elegido ya no está disponible, se presta el primero disponible.
   const idDisponible = disponibles.some((e) => e.id === elegidoParaPrestar) ? elegidoParaPrestar : (disponibles[0]?.id ?? null);
+
+  const prestados = (equipos ?? []).filter((e) => e.estado === "prestado");
+  // Y para devolver: sin elegir, o si el elegido ya no está prestado, se devuelve el primero prestado.
+  const idPrestado = prestados.some((e) => e.id === elegidoParaDevolver) ? elegidoParaDevolver : (prestados[0]?.id ?? null);
+
+  const devolver = () => {
+    if (!idPrestado) return;
+    setDevolviendo(true);
+    setErrorDevolucion(null);
+    setDevuelto(null);
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(idPrestado)}/devolucion`, { metodo: "POST" })
+      .then((equipo) => {
+        setDevuelto(equipo);
+        setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+      })
+      .catch((motivo: unknown) => {
+        setErrorDevolucion(motivo instanceof Error ? motivo.message : String(motivo));
+      })
+      .finally(() => {
+        setDevolviendo(false);
+      });
+  };
 
   const prestar = () => {
     if (!idDisponible) return;
@@ -165,6 +192,21 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
               {`${prestado.nombre} queda prestado a ${prestado.persona ?? ""} hasta el ${prestado.devolucion ?? ""}.`}
             </Aviso>
           )}
+          <Formulario etiqueta="Apuntar una devolución" operacion="prestamos.devolverEquipo" alEnviar={devolver}>
+            <Selector
+              etiqueta="Equipo prestado"
+              nombre="id"
+              opciones={prestados.map((e) => ({ id: e.id, texto: `${e.nombre} (${e.persona ?? ""})` }))}
+              valor={idPrestado}
+              alCambiar={setElegidoParaDevolver}
+              textoVacio="No hay equipos prestados"
+            />
+            <Boton variante="primario" enviar desactivado={devolviendo || !idPrestado}>
+              Apuntar devolución
+            </Boton>
+          </Formulario>
+          {errorDevolucion && <Aviso tipo="error">{errorDevolucion}</Aviso>}
+          {devuelto && <Aviso tipo="exito">{`${devuelto.nombre} vuelve a estar disponible.`}</Aviso>}
         </>
       )}
     </section>

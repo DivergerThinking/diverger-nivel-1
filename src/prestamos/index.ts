@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import {
+  devolverEquipo,
   entregarEquipo,
   ErrorDePrestamos,
   esCuentaDeIt,
@@ -74,6 +75,16 @@ export function crearRutas(reloj: Reloj): FastifyPluginAsync<OpcionesContexto> {
       try {
         const equipo = await prestarEquipo(almacen, request.params.id, cuerpo.persona, cuerpo.devolucion, reloj);
         return await reply.code(201).send(equipo);
+      } catch (error) {
+        if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+        throw error;
+      }
+    });
+
+    app.post<{ Params: { id: string } }>("/api/equipos/:id/devolucion", async (request, reply) => {
+      if (rechazarSiNoEsIt(request, reply)) return reply;
+      try {
+        return await reply.send(await devolverEquipo(almacen, request.params.id));
       } catch (error) {
         if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
         throw error;
