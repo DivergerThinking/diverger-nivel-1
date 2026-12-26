@@ -85,3 +85,21 @@ describe("entrar con la cuenta de Google de la empresa (HU-ACC-01)", () => {
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
 });
+
+describe("reservar a IT los préstamos vencidos (HU-ACC-02)", () => {
+  const vencidos = (token: string) =>
+    app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: { authorization: `Bearer ${token}` } });
+
+  it("un empleado que no está en CORREOS_IT recibe 403 «Solo IT puede hacer esto.» (criterio 3)", async () => {
+    const respuesta = await vencidos(EMPLEADO);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+  });
+
+  it("un técnico que entra como «IT@empresa.com» con CORREOS_IT «it@empresa.com,inventario@empresa.com» recibe 200", async () => {
+    vi.stubEnv("CORREOS_IT", "it@empresa.com,inventario@empresa.com");
+    const respuesta = await vencidos(`${CLIENTE}|IT@empresa.com|si`);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+});
