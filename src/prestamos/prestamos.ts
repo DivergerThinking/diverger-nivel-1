@@ -8,6 +8,7 @@ import type { components } from "./api.gen.js";
 export type Equipo = components["schemas"]["Equipo"];
 export type EstadoDelEquipo = Equipo["estado"];
 export type Vencido = components["schemas"]["Vencido"];
+export type EntradaHistorial = components["schemas"]["EntradaHistorial"];
 
 /** El reloj que reciben las reglas de fecha, para que los tests no dependan del día. */
 export type Reloj = () => Date;
@@ -116,6 +117,21 @@ export async function listarVencidos(almacen: Pick<Almacen, "listar">, reloj: Re
     }
   }
   return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * El Historial de un equipo: sus Préstamos, del más reciente al más antiguo, con la persona, la devolución y el estado.
+ * Lanza el 404 «No existe el equipo» si el equipo no está en el inventario. Con el mismo inicio, el préstamo en curso va
+ * antes que los devueltos.
+ */
+export async function obtenerHistorial(almacen: Pick<Almacen, "obtener" | "listar">, equipoId: string): Promise<EntradaHistorial[]> {
+  const equipo = await obtenerEquipo(almacen, equipoId);
+  if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+  const prestamos = (await almacen.listar<DocumentoPrestamo>(PRESTAMOS)).filter((p) => p.equipoId === equipoId);
+  const enCurso = (p: DocumentoPrestamo) => (p.estado === "devuelto" ? 1 : 0);
+  return prestamos
+    .sort((a, b) => b.inicio.localeCompare(a.inicio) || enCurso(a) - enCurso(b))
+    .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
 
 /**

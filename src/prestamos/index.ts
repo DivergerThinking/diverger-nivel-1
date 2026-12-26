@@ -9,6 +9,7 @@ import {
   esCuentaDeIt,
   listarEquiposConEstado,
   listarVencidos,
+  obtenerHistorial,
   pedirEquipo,
   prestarEquipo,
   type Reloj,
@@ -94,6 +95,16 @@ export function crearRutas(reloj: Reloj): FastifyPluginAsync<OpcionesContexto> {
     app.get("/api/prestamos/vencidos", async (request, reply) => {
       if (rechazarSiNoEsIt(request, reply)) return reply;
       return reply.send(await listarVencidos(almacen, reloj));
+    });
+
+    app.get<{ Params: { id: string } }>("/api/equipos/:id/historial", async (request, reply) => {
+      if (rechazarSiNoEsIt(request, reply)) return reply;
+      try {
+        return await reply.send(await obtenerHistorial(almacen, request.params.id));
+      } catch (error) {
+        if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+        throw error;
+      }
     });
     return Promise.resolve();
   };
