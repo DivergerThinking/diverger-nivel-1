@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-CON-01-prestamos",
   "title": "Préstamos: ver los préstamos vencidos (HU-CON-01)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-CON-01",
   "context": "prestamos",
   "modules": ["src/prestamos", "web/prestamos"],
