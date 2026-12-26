@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-CON-02",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "ana": {
+      "email": "ana.perez@empresa.com",
+      "name": "Ana Pérez"
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03",
+        "HU-PRE-04",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2026-11-10"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/devolucion",
+          "status": 200
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "GET /api/equipos/{{equipo}}/historial",
+          "status": 200,
+          "check": [
+            {
+              "inOrder": [
+                {
+                  "persona": "{{email_luis}}",
+                  "devolucion": "2099-11-20",
+                  "estado": "reservado"
+                },
+                {
+                  "persona": "{{email_ana}}",
+                  "devolucion": "2026-11-10",
+                  "estado": "devuelto"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "text": "b1269bcb54b79476"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Monitor {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "GET /api/equipos/{{equipo}}/historial",
+          "status": 200,
+          "check": [
+            {
+              "field": "0.persona",
+              "equals": "{{email_ana}}"
+            },
+            {
+              "field": "0.devolucion",
+              "equals": "2099-11-20"
+            },
+            {
+              "field": "0.estado",
+              "equals": "prestado"
+            }
+          ]
+        }
+      ],
+      "text": "ecb49aa286c4d4bc"
+    },
+    {
+      "criterion": 3,
+      "steps": [
+        {
+          "as": "it",
+          "request": "GET /api/equipos/no-existe/historial",
+          "status": 404,
+          "check": [
+            {
+              "field": "error",
+              "equals": "No existe el equipo"
+            }
+          ]
+        }
+      ],
+      "text": "da32c01659c2a6dc"
+    }
+  ]
+}

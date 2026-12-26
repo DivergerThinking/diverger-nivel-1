@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-ACC-02",
+  "env": {
+    "CORREOS_IT": "it@empresa.com,inventario@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "check": [
+            {
+              "field": "estado",
+              "equals": "disponible"
+            }
+          ]
+        }
+      ],
+      "text": "ab7c7aec34a2655c"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "luis",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo IT puede hacer esto."
+            }
+          ]
+        }
+      ],
+      "text": "03aed89835ef54c0"
+    },
+    {
+      "criterion": 3,
+      "needs": [
+        "HU-CON-01"
+      ],
+      "steps": [
+        {
+          "as": "luis",
+          "request": "GET /api/prestamos/vencidos",
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo IT puede hacer esto."
+            }
+          ]
+        }
+      ],
+      "text": "1a7edbb55701fa4f"
+    },
+    {
+      "criterion": 4,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02",
+        "HU-PRE-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/entrega",
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo IT puede hacer esto."
+            }
+          ]
+        }
+      ],
+      "text": "5590c1b6cd4dcb4b"
+    },
+    {
+      "criterion": 5,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/prestamo",
+          "body": {
+            "persona": "{{email_luis}}",
+            "devolucion": "2099-11-20"
+          },
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo IT puede hacer esto."
+            }
+          ]
+        }
+      ],
+      "text": "8cbafa330b8f75c8"
+    },
+    {
+      "criterion": 6,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03",
+        "HU-PRE-04"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/prestamo",
+          "body": {
+            "persona": "{{email_luis}}",
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/devolucion",
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo IT puede hacer esto."
+            }
+          ]
+        }
+      ],
+      "text": "e53904539c2f2053"
+    },
+    {
+      "criterion": 7,
+      "needs": [
+        "HU-PRE-01",
+        "HU-CON-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos/{{equipo}}/historial",
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo IT puede hacer esto."
+            }
+          ]
+        }
+      ],
+      "text": "20f50db8f3ca2dce"
+    }
+  ]
+}

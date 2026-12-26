@@ -1,0 +1,40 @@
+# Arquitectura: Préstamo de equipos de la oficina
+
+## Resumen
+
+La aplicación gestiona el préstamo de los equipos de la oficina. Se divide en dos contextos: **equipos**, que guarda el inventario y da de alta los equipos, y **prestamos**, que guarda el estado de cada equipo y sus préstamos (solicitudes, entregas, préstamos en el mostrador, devoluciones, vencidos e historial). Los empleados y el inventario de IT usan la misma API.
+
+## Mapa de contextos
+
+```mermaid
+flowchart LR
+  prestamos -- lee equipos --> equipos
+  inventario[Inventario de IT] -- API --> prestamos
+  inventario -- API --> equipos
+```
+
+## Despliegue
+
+El golden path de la constitución: un servicio de Cloud Run con un módulo por contexto (`src/equipos`, `src/prestamos`), pantallas React en `web/equipos` y `web/prestamos`, inicio de sesión con Google y Firestore a través del puerto de persistencia `lib/datos.ts`.
+
+## Piezas transversales
+
+- **Inicio de sesión:** la comprobación común de la plantilla exige un token de identidad de Google válido en todas las rutas y responde 401 «Inicia sesión con Google.» sin él. La cuenta de servicio del inventario de IT entra igual.
+- **Cuentas de IT:** cada contexto comprueba si el correo de la sesión está en la variable de entorno `CORREOS_IT` (separada por comas, sin distinguir mayúsculas) antes de una operación «Solo IT».
+- **Persistencia:** cada contexto escribe solo en sus colecciones; no hay transacciones entre contextos.
+- **Contratos primero:** el contrato se escribe y se aprueba antes que el código.
+- Un cambio de contrato es una tarea propia y en serie.
+
+## Decisiones
+
+- [ADR 0001](../docs/adr/0001-api-fijada-por-el-inventario.md): los contratos siguen la API fijada por el cliente en `intent.md` en lugar de las convenciones del formato: sin el prefijo `/api/<contexto>/` en las rutas y con errores `{"error": "<mensaje>"}` en `application/json` en lugar de RFC 9457.
+- [ADR 0002](../docs/adr/0002-un-prestamo-activo-por-equipo.md): una transacción sobre el estado del equipo garantiza que no se reserve o preste dos veces.
+- [ADR 0003](../docs/adr/0003-nombre-de-equipo-unico.md): un documento por nombre normalizado garantiza que el nombre de un equipo es único.
+
+## Supuestos
+
+- [SUPUESTO] La lista de equipos (`GET /api/equipos`) la sirve `prestamos`, porque necesita el estado de cada equipo; `equipos` solo da de alta.
+- [SUPUESTO] Un equipo sin documento de estado está disponible.
+- [SUPUESTO] El nombre del equipo se guarda y se devuelve tal como llega; la forma normalizada solo sirve para detectar repetidos.
+- [SUPUESTO] La primera pantalla tras iniciar sesión es la lista de equipos, que ve cualquier persona.
+- [SUPUESTO] Las comprobaciones de 403 de las operaciones «Solo IT» de `prestamos` se construyen con cada operación.

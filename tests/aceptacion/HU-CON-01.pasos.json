@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-CON-01",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "ana": {
+      "email": "ana.perez@empresa.com",
+      "name": "Ana Pérez"
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "today": "2026-12-01"
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Monitor {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "monitor": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "portatil": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{monitor}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2026-12-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{portatil}}/prestamo",
+          "body": {
+            "persona": "{{email_luis}}",
+            "devolucion": "2026-12-10"
+          },
+          "status": 201
+        },
+        {
+          "today": "2026-12-26"
+        },
+        {
+          "as": "it",
+          "request": "GET /api/prestamos/vencidos",
+          "status": 200,
+          "check": [
+            {
+              "inOrder": [
+                {
+                  "id": "{{portatil}}",
+                  "devolucion": "2026-12-10",
+                  "persona": "{{email_luis}}"
+                },
+                {
+                  "id": "{{monitor}}",
+                  "devolucion": "2026-12-20",
+                  "persona": "{{email_ana}}"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "text": "705ba7b66a84cc6e"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "today": "2026-12-26"
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Proyector {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2026-12-26"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "GET /api/prestamos/vencidos",
+          "status": 200,
+          "check": [
+            {
+              "notContains": {
+                "id": "{{equipo}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "8c8bda8a5eed876c"
+    },
+    {
+      "criterion": 3,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "today": "2026-11-20"
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2026-12-01"
+          },
+          "status": 201
+        },
+        {
+          "today": "2026-12-26"
+        },
+        {
+          "as": "it",
+          "request": "GET /api/prestamos/vencidos",
+          "status": 200,
+          "check": [
+            {
+              "notContains": {
+                "id": "{{equipo}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "a402a07026d229f7"
+    }
+  ]
+}

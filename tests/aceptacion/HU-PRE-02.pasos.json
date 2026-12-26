@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-PRE-02",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/entrega",
+          "status": 200,
+          "check": [
+            {
+              "field": "estado",
+              "equals": "prestado"
+            },
+            {
+              "field": "persona",
+              "equals": "{{email_luis}}"
+            },
+            {
+              "field": "devolucion",
+              "equals": "2099-11-20"
+            }
+          ]
+        },
+        {
+          "as": "it",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "prestado"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "d2ae696ab2f3b44c"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/entrega",
+          "status": 409,
+          "check": [
+            {
+              "field": "error",
+              "equals": "El equipo no está reservado"
+            }
+          ]
+        }
+      ],
+      "text": "b7cee8934c6a5188"
+    },
+    {
+      "criterion": 3,
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos/no-existe/entrega",
+          "status": 404,
+          "check": [
+            {
+              "field": "error",
+              "equals": "No existe el equipo"
+            }
+          ]
+        }
+      ],
+      "text": "4e2762b66b8492b3"
+    }
+  ]
+}
