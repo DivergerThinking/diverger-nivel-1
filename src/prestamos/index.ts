@@ -2,7 +2,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { esCuentaDeIt, listarEquiposConEstado, listarVencidos, type Reloj, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import { ErrorDePrestamos, esCuentaDeIt, listarEquiposConEstado, listarVencidos, pedirEquipo, type Reloj, SIN_SESION, SOLO_IT } from "./prestamos.js";
 
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
 
@@ -32,6 +32,19 @@ export function crearRutas(reloj: Reloj): FastifyPluginAsync<OpcionesContexto> {
     app.get("/api/equipos", async (request, reply) => {
       if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
       return reply.send(await listarEquiposConEstado(almacen));
+    });
+
+    app.post<{ Params: { id: string }; Body: unknown }>("/api/equipos/:id/solicitud", async (request, reply) => {
+      if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+      const cuerpo = request.body;
+      const devolucion = typeof cuerpo === "object" && cuerpo !== null ? (cuerpo as { devolucion?: unknown }).devolucion : undefined;
+      try {
+        const equipo = await pedirEquipo(almacen, request.params.id, request.persona.email, devolucion, reloj);
+        return await reply.code(201).send(equipo);
+      } catch (error) {
+        if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+        throw error;
+      }
     });
 
     app.get("/api/prestamos/vencidos", async (request, reply) => {

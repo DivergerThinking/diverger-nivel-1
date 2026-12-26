@@ -1,5 +1,6 @@
 // Lógica interna del contexto «prestamos»: los demás contextos no pueden importar este fichero, solo su index.ts.
-import { listarEquipos as listarEquiposDelInventario } from "../equipos/index.js";
+import { randomUUID } from "node:crypto";
+import { listarEquipos as listarEquiposDelInventario, obtenerEquipo } from "../equipos/index.js";
 import { cuentasDeLista } from "../../lib/auth.js";
 import type { Almacen } from "../../lib/datos.js";
 import type { components } from "./api.gen.js";
@@ -23,11 +24,47 @@ export interface DocumentoEstadoEquipo {
   prestamoId?: string;
 }
 
+/** Un Préstamo guardado (spec/contextos/prestamos/contexto.md), con el momento en que empezó para ordenar el Historial. */
+export interface DocumentoPrestamo {
+  id: string;
+  equipoId: string;
+  persona: string;
+  devolucion: string;
+  estado: "reservado" | "prestado" | "devuelto";
+  inicio: string;
+}
+
 /** Colecciones del contexto (spec/contextos/prestamos/contexto.md). */
 export const ESTADOS = "estadosEquipo";
+export const PRESTAMOS = "prestamos";
 
 export const SIN_SESION = "Inicia sesión con Google.";
 export const SOLO_IT = "Solo IT puede hacer esto.";
+export const FALTA_FECHA = "Falta la fecha de devolución";
+export const FECHA_NO_VALIDA = "La fecha de devolución no es válida";
+export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
+export const NO_EXISTE = "No existe el equipo";
+export const NO_DISPONIBLE = "El equipo no está disponible";
+
+/** Un error de una operación del contexto, con el código y el mensaje que responde la API. */
+export class ErrorDePrestamos extends Error {
+  constructor(
+    readonly status: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = "ErrorDePrestamos";
+  }
+}
+
+/** Si el texto es una fecha AAAA-MM-DD de un día que existe (2026-02-30 no existe). */
+export function esFechaValida(fecha: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  if (!partes) return false;
+  const [anio, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+  const dato = new Date(Date.UTC(anio, mes - 1, dia));
+  return dato.getUTCFullYear() === anio && dato.getUTCMonth() === mes - 1 && dato.getUTCDate() === dia;
+}
 
 /**
  * Si el correo es de una Cuenta de IT: está en la lista CORREOS_IT, separada por comas, sin distinguir mayúsculas ni
@@ -76,4 +113,35 @@ export async function listarVencidos(almacen: Pick<Almacen, "listar">, reloj: Re
     }
   }
   return vencidos.sort((a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * La fecha de devolución de una Solicitud: tiene que llegar, ser AAAA-MM-DD de un día que existe y no ser anterior a
+ * hoy en Madrid. Lanza el 400 con el mensaje de la API.
+ */
+export function validarDevolucionDeSolicitud(devolucion: unknown, reloj: Reloj): string {
+  if (devolucion === undefined || devolucion === null || devolucion === "") throw new ErrorDePrestamos(400, FALTA_FECHA);
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, FECHA_NO_VALIDA);
+  if (devolucion < diaEnMadrid(reloj())) throw new ErrorDePrestamos(400, FECHA_PASADA);
+  return devolucion;
+}
+
+/**
+ * Una Solicitud: deja el equipo reservado a nombre de quien lo pide hasta la fecha de devolución y abre su Préstamo.
+ * El estado del equipo se lee y se escribe en una sola transacción, así que con dos solicitudes a la vez solo una lo
+ * reserva y la otra recibe 409 «El equipo no está disponible» (ADR 0002).
+ */
+export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: string, devolucion: unknown, reloj: Reloj): Promise<Equipo> {
+  const fecha = validarDevolucionDeSolicitud(devolucion, reloj);
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const guardado = await tx.obtener<DocumentoEstadoEquipo>(ESTADOS, equipoId);
+    if (guardado && guardado.estado !== "disponible") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    const prestamo: DocumentoPrestamo = { id: randomUUID(), equipoId, persona, devolucion: fecha, estado: "reservado", inicio: reloj().toISOString() };
+    const estado: DocumentoEstadoEquipo = { equipoId, estado: "reservado", persona, devolucion: fecha, prestamoId: prestamo.id };
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+    tx.guardar(ESTADOS, equipoId, estado);
+    return equipoConEstado(equipo.id, equipo.nombre, estado);
+  });
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App.js";
 import type { Sesion } from "../pantallas.js";
 import type { BotonDeGoogle } from "../sesion.js";
@@ -17,6 +17,18 @@ function respuesta(cuerpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
 }
 
+/** La API simulada: los equipos con GET /api/equipos y la solicitud con POST /api/equipos/{id}/solicitud. */
+function simular(solicitud: () => Response) {
+  const fetch = vi.fn((ruta: string) => Promise.resolve(ruta === "/api/equipos" ? respuesta(EQUIPOS) : solicitud()));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+function pedir(devolucion: string) {
+  fireEvent.change(screen.getByLabelText("Fecha de devolución"), { target: { value: devolucion } });
+  fireEvent.submit(screen.getByRole("form", { name: "Pedir un equipo" }));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -27,13 +39,14 @@ describe("pantalla Equipos", () => {
     const fetch = vi.fn(() => Promise.resolve(respuesta(EQUIPOS)));
     vi.stubGlobal("fetch", fetch);
     render(<Equipos sesion={SESION} />);
-    expect(await screen.findByText("Proyector 02")).toBeTruthy();
-    expect(screen.getByText("Portátil 07")).toBeTruthy();
-    expect(screen.getByText("disponible")).toBeTruthy();
-    expect(screen.getByText("prestado")).toBeTruthy();
-    expect(screen.getByText("ana.perez@empresa.com")).toBeTruthy();
-    expect(screen.getByText("2099-11-20")).toBeTruthy();
-    expect(screen.getByRole("grid", { name: "Equipos" }).getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    expect(await within(tabla).findByText("Proyector 02")).toBeTruthy();
+    expect(within(tabla).getByText("Portátil 07")).toBeTruthy();
+    expect(within(tabla).getByText("disponible")).toBeTruthy();
+    expect(within(tabla).getByText("prestado")).toBeTruthy();
+    expect(within(tabla).getByText("ana.perez@empresa.com")).toBeTruthy();
+    expect(within(tabla).getByText("2099-11-20")).toBeTruthy();
+    expect(tabla.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-luis" } });
   });
 
@@ -70,6 +83,50 @@ describe("pantalla Equipos", () => {
     render(<Equipos sesion={SESION} />);
     expect((await screen.findByRole("alert")).textContent).toBe("Inicia sesión con Google.");
     expect(screen.queryByRole("grid")).toBeNull();
+  });
+
+  it("pide el equipo disponible con la fecha de devolución y el token de la sesión, y lo enseña reservado a su nombre (HU-SOL-02, criterio 1)", async () => {
+    const reservado = { id: "eq-7", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" };
+    const fetch = simular(() => respuesta(reservado, 201));
+    render(<Equipos sesion={SESION} />);
+    const formulario = await screen.findByRole("form", { name: "Pedir un equipo" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.pedirEquipo");
+    expect(screen.getByLabelText("Fecha de devolución").getAttribute("name")).toBe("devolucion");
+    expect(document.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-7");
+    pedir("2099-11-20");
+    expect((await screen.findByRole("status")).textContent).toBe("Portátil 07 queda reservado a tu nombre hasta el 2099-11-20. Recógelo en IT.");
+    const fila = (await within(screen.getByRole("grid", { name: "Equipos" })).findByText("luis.gomez@empresa.com")).closest('[role="row"]');
+    expect(fila?.textContent).toContain("Portátil 07");
+    expect(fila?.textContent).toContain("reservado");
+    expect(fila?.textContent).toContain("2099-11-20");
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-7/solicitud", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-luis", "content-type": "application/json" },
+      body: JSON.stringify({ devolucion: "2099-11-20" }),
+    });
+  });
+
+  it.each<[number, string]>([
+    [400, "La fecha de devolución ya ha pasado"],
+    [400, "La fecha de devolución no es válida"],
+    [400, "Falta la fecha de devolución"],
+    [409, "El equipo no está disponible"],
+    [404, "No existe el equipo"],
+  ])("si la solicitud falla con %i enseña tal cual «%s» (HU-SOL-02)", async (status, mensaje) => {
+    simular(() => respuesta({ error: mensaje }, status));
+    render(<Equipos sesion={SESION} />);
+    await screen.findByRole("form", { name: "Pedir un equipo" });
+    pedir("2026-12-20");
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("solo deja elegir los equipos disponibles y, sin ninguno, no deja pedir", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(respuesta([EQUIPOS[1]])));
+    render(<Equipos sesion={SESION} />);
+    await within(await screen.findByRole("grid", { name: "Equipos" })).findByText("Proyector 02");
+    expect(document.querySelector('select[name="id"] option[value="eq-2"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Pedir" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("la ve cualquier persona con la sesión iniciada", () => {
