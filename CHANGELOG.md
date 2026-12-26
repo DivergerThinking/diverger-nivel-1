@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to the Diverger golden path template are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses version numbers as described in [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each version is tagged `golden-path--v<version>`, and `.diverger/plantilla.json` carries the same version.
+
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- The security analyses run every Monday on the default branch, even when nobody changes the code (DivergerThinking/Diverger-ExP-Harness#1331). `codeql.yml` now has a schedule, and its new job `revision` also runs `npm audit` and Trivy on an image built that day. What they find goes to a single issue, “Los análisis de seguridad necesitan atención”, with the advisory, the package and the version that fixes it. Each run rewrites it, comments only what is new and closes it when nothing is left.
+- `npm audit` errors in the CI say which version fixes the advisory.
+
+### Changed
+
+- The weekly `npm audit` check moves from `dependencias.yml` to that job. The issue “La auditoría de dependencias necesita atención” is no longer opened.
+
+## [0.4.0] - 2026-12-26
+
+### Added
+
+- The CI runs the generated acceptance suite (DivergerThinking/Diverger-ExP-Harness#1098). `test/reglas/pasos.test.ts` runs the steps of each criterion, `tests/aceptacion/<story>.pasos.json`, against the whole application in memory, with no data at the start of each criterion and a controlled clock. A criterion is required once its story and the ones it needs are built, counting the task in progress, so a worker sees its own exam and a pull request that breaks another story fails. An application without steps is not affected.
+- `diverger-recorrido.yml` runs the same steps against staging with the two validation accounts (`scripts/suite-staging.mjs`) and leaves the result in `suite.json`, in the artifact of the walkthrough. It only reports.
+
+## [0.3.1] - 2026-12-26
+
+### Changed
+
+- The internal references of the harness (stories, decisions and issues) in comments, tests and the README are now always in parentheses or at the head of the sentence, so the template can be generated with a client's brand without leaving any of them (DivergerThinking/Diverger-ExP-Harness#1453). Only comments, test names and test data change: nothing behaves differently.
+
+### Added
+
+- `test/reglas/referencias.test.ts` fails in the template itself when one of those references is left loose in a sentence. In a reference level and in a generated application the check is skipped.
+
+## [0.3.0] - 2026-12-26
+
+### Changed
+
+- The workers send the arguments of their tools to the telemetry (`OTEL_LOG_TOOL_DETAILS=1` in `.github/telemetria/managed-settings.json`), so the live view of the harness backoffice shows the last file each worker touched and the last search it ran (DivergerThinking/Diverger-ExP-Harness#1083, ADR 0108 of the harness). Claude Code cuts each argument to 512 characters, and the text of the prompts and the answers is still not sent.
+
+### Fixed
+
+- `test/reglas/plantilla.test.ts` compares the version in `.diverger/plantilla.json` with the first entry of `CHANGELOG.md` only in the template itself, the repository that `plantilla.json` names (`GITHUB_REPOSITORY`, or the `origin` remote locally). In a reference level, which has no `CHANGELOG.md`, and in a generated application, whose `CHANGELOG.md` is the one of the version it came from because `/diverger:setup update` raises `plantilla.json` but not the changelog, the check is skipped instead of failing the CI (DivergerThinking/Diverger-ExP-Harness#1478). The other checks of the file still run everywhere.
+
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- An update that a person closes without merging is not lost (DivergerThinking/Diverger-ExP-Harness#1466, ADR 0100 of the harness). When a person closes a Dependabot pull request without merging it, `dependencias.yml` opens an issue «Actualización aplazada: <package> <from> → <to>» with the label `dependencies` and fixed sections: what is behind, why it is deferred, its assessment (with the npm audit advisories of the current version), when it is taken up again and how it is closed. Whoever closed the pull request completes the reason and the assessment. A pull request that Dependabot closes itself, because another one supersedes it, is not a deferral.
+- The weekly review also rewrites the issue «Estado de las dependencias»: every direct dependency behind its latest version (`npm outdated`), with the jump (major, minor or patch), its worst advisory and its deferral issue, and every npm audit advisory of any severity. It reports and never blocks: the CI still fails only on a high or critical advisory without an exception.
+
+### Changed
+
+- Dependabot no longer proposes major versions of `@types/node`: the types follow the Node version the application runs on, and are raised by hand with it.
+- Dependencies updated by Dependabot since 0.1.0: four GitHub Actions, thirteen minor and patch npm updates, and `@fastify/static` 11, which no longer serves dotfiles by default.
+
+## [0.1.0] - 2026-12-21
+
+### Added
+
+- First versioned release of the template (DivergerThinking/Diverger-ExP-Harness#1462, ADR 0104 of the harness). `.diverger/plantilla.json` records the version and the paths that belong to the template. An application created from the template keeps the file, so it knows which version it came from, and `/diverger:setup actualizar` brings it the changes of a newer version in those paths, except in the files its team changed.
+- The template as it was on this date: Node.js 22 with TypeScript and Fastify, React with Vite, Google sign-in, Firestore, Cloud Run and Artifact Registry with OpenTofu, the CI with its rules, CodeQL, gitleaks and Dependabot, and the workflows of the unattended loop, the worker, the plan, the walkthrough and the story card.
