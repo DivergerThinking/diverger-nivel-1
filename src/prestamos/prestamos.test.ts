@@ -74,6 +74,50 @@ describe("GET /api/equipos (HU-ACC-01)", () => {
   });
 });
 
+describe("GET /api/equipos con su estado (HU-SOL-01)", () => {
+  it("enseña el disponible y el prestado con su persona y su devolución; cada equipo lleva id, nombre y estado (criterio 1)", async () => {
+    const portatil = await alta("Portátil 07");
+    const proyector = await alta("Proyector 02");
+    await guardarEstado({ equipoId: proyector, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await consultar("token-luis");
+    expect(respuesta.statusCode).toBe(200);
+    const equipos = respuesta.json<{ id: string; nombre: string; estado: string }[]>();
+    expect(equipos).toContainEqual({ id: portatil, nombre: "Portátil 07", estado: "disponible" });
+    expect(equipos).toContainEqual({ id: proyector, nombre: "Proyector 02", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    for (const equipo of equipos) {
+      expect(typeof equipo.id).toBe("string");
+      expect(typeof equipo.nombre).toBe("string");
+      expect(typeof equipo.estado).toBe("string");
+    }
+  });
+
+  it("un equipo disponible no trae persona ni fecha de devolución (criterio 2)", async () => {
+    const portatil = await alta("Portátil 07");
+    const respuesta = await consultar("token-luis");
+    const [equipo] = respuesta.json<Record<string, unknown>[]>();
+    expect(equipo).toEqual({ id: portatil, nombre: "Portátil 07", estado: "disponible" });
+    expect(equipo).not.toHaveProperty("persona");
+    expect(equipo).not.toHaveProperty("devolucion");
+  });
+
+  it("enseña el reservado con su persona y su devolución (criterio 3)", async () => {
+    const portatil = await alta("Portátil 08");
+    await guardarEstado({ equipoId: portatil, estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await consultar("token-luis");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: portatil, nombre: "Portátil 08", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("sin una sesión válida recibe 401 «Inicia sesión con Google.» y ningún equipo (criterio 4)", async () => {
+    await alta("Portátil 07");
+    const respuesta = await consultar("token-caducado");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 describe("listarEquiposConEstado", () => {
   it("da cada equipo con su estado; persona y devolución solo si está reservado o prestado", async () => {
     const portatil = await alta("Portátil 07");

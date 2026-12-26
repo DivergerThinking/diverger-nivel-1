@@ -14,6 +14,7 @@ vi.mock("google-auth-library", () => ({
     verifyIdToken({ idToken, audience }: { idToken: string; audience: string }) {
       const [aud, email, verificado] = idToken.split("|");
       if (aud !== audience) return Promise.reject(new Error("Wrong recipient, payload audience != requiredAudience"));
+      if (verificado === "caducado") return Promise.reject(new Error("Token used too late"));
       return Promise.resolve({ getPayload: () => ({ email, email_verified: verificado === "si" }) });
     }
   },
@@ -81,6 +82,14 @@ describe("entrar con la cuenta de Google de la empresa (HU-ACC-01)", () => {
 
   it("con el correo sin verificar recibe 401 «Inicia sesión con Google.» (criterio 5)", async () => {
     const respuesta = await consultar(`${CLIENTE}|luis.gomez@empresa.com|no`);
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
+describe("ver los equipos y su estado (HU-SOL-01)", () => {
+  it("un empleado con un token de Google caducado recibe 401 «Inicia sesión con Google.» y ningún equipo (criterio 4)", async () => {
+    const respuesta = await consultar(`${CLIENTE}|luis.gomez@empresa.com|caducado`);
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });

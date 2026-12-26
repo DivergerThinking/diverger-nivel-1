@@ -37,6 +37,27 @@ describe("pantalla Equipos", () => {
     expect(fetch).toHaveBeenCalledWith("/api/equipos", { method: "GET", headers: { authorization: "Bearer token-de-luis" } });
   });
 
+  it("enseña el reservado con su persona y su devolución, y el disponible sin persona ni devolución (HU-SOL-01, criterios 2 y 3)", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        respuesta([
+          { id: "eq-7", nombre: "Portátil 07", estado: "disponible" },
+          { id: "eq-8", nombre: "Portátil 08", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+        ]),
+      ),
+    );
+    render(<Equipos sesion={SESION} />);
+    const tabla = await screen.findByRole("grid", { name: "Equipos" });
+    const reservado = (await within(tabla).findByText("Portátil 08")).closest('[role="row"]');
+    expect(reservado?.textContent).toContain("reservado");
+    expect(reservado?.textContent).toContain("luis.gomez@empresa.com");
+    expect(reservado?.textContent).toContain("2099-11-20");
+    const disponible = within(tabla).getByText("Portátil 07").closest('[role="row"]');
+    expect(disponible?.textContent).toContain("disponible");
+    expect(disponible?.textContent).not.toContain("@");
+    expect(disponible?.textContent).not.toContain("2099");
+  });
+
   it("sin equipos lo dice, con la marca de la operación", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(respuesta([])));
     render(<Equipos sesion={SESION} />);
