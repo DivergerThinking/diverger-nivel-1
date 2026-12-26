@@ -46,6 +46,7 @@ export const FECHA_PASADA = "La fecha de devolución ya ha pasado";
 export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
+export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 
 /** Un error de una operación del contexto, con el código y el mensaje que responde la API. */
 export class ErrorDePrestamos extends Error {
@@ -141,6 +142,40 @@ export async function pedirEquipo(almacen: Almacen, equipoId: string, persona: s
     if (guardado && guardado.estado !== "disponible") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
     const prestamo: DocumentoPrestamo = { id: randomUUID(), equipoId, persona, devolucion: fecha, estado: "reservado", inicio: reloj().toISOString() };
     const estado: DocumentoEstadoEquipo = { equipoId, estado: "reservado", persona, devolucion: fecha, prestamoId: prestamo.id };
+    tx.guardar(PRESTAMOS, prestamo.id, prestamo);
+    tx.guardar(ESTADOS, equipoId, estado);
+    return equipoConEstado(equipo.id, equipo.nombre, estado);
+  });
+}
+
+/**
+ * La persona y la fecha de devolución de un Préstamo en el mostrador: las dos tienen que llegar y la fecha tiene que ser
+ * AAAA-MM-DD de un día que existe. IT puede poner una fecha anterior a hoy. Lanza el 400 con el mensaje de la API.
+ */
+export function validarPrestamoEnMostrador(persona: unknown, devolucion: unknown): { persona: string; devolucion: string } {
+  const nombre = typeof persona === "string" ? persona.trim() : "";
+  if (nombre === "" || devolucion === undefined || devolucion === null || devolucion === "") {
+    throw new ErrorDePrestamos(400, FALTAN_PERSONA_O_FECHA);
+  }
+  if (typeof devolucion !== "string" || !esFechaValida(devolucion)) throw new ErrorDePrestamos(400, FECHA_NO_VALIDA);
+  return { persona: nombre, devolucion };
+}
+
+/**
+ * Un Préstamo en el mostrador: IT deja un equipo disponible prestado a una persona hasta la fecha de devolución y abre
+ * su Préstamo. El estado del equipo se lee y se escribe en una sola transacción, así que con dos préstamos, o un
+ * préstamo y una solicitud, a la vez solo uno se queda el equipo y el otro recibe 409 «El equipo no está disponible»
+ * (ADR 0002).
+ */
+export async function prestarEquipo(almacen: Almacen, equipoId: string, persona: unknown, devolucion: unknown, reloj: Reloj): Promise<Equipo> {
+  const datos = validarPrestamoEnMostrador(persona, devolucion);
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const guardado = await tx.obtener<DocumentoEstadoEquipo>(ESTADOS, equipoId);
+    if (guardado && guardado.estado !== "disponible") throw new ErrorDePrestamos(409, NO_DISPONIBLE);
+    const prestamo: DocumentoPrestamo = { id: randomUUID(), equipoId, ...datos, estado: "prestado", inicio: reloj().toISOString() };
+    const estado: DocumentoEstadoEquipo = { equipoId, estado: "prestado", ...datos, prestamoId: prestamo.id };
     tx.guardar(PRESTAMOS, prestamo.id, prestamo);
     tx.guardar(ESTADOS, equipoId, estado);
     return equipoConEstado(equipo.id, equipo.nombre, estado);
