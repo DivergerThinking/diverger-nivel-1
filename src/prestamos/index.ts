@@ -2,7 +2,18 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
-import { entregarEquipo, ErrorDePrestamos, esCuentaDeIt, listarEquiposConEstado, listarVencidos, pedirEquipo, type Reloj, SIN_SESION, SOLO_IT } from "./prestamos.js";
+import {
+  entregarEquipo,
+  ErrorDePrestamos,
+  esCuentaDeIt,
+  listarEquiposConEstado,
+  listarVencidos,
+  pedirEquipo,
+  prestarEquipo,
+  type Reloj,
+  SIN_SESION,
+  SOLO_IT,
+} from "./prestamos.js";
 
 export { listarEquiposConEstado, type Equipo } from "./prestamos.js";
 
@@ -51,6 +62,18 @@ export function crearRutas(reloj: Reloj): FastifyPluginAsync<OpcionesContexto> {
       if (rechazarSiNoEsIt(request, reply)) return reply;
       try {
         return await reply.send(await entregarEquipo(almacen, request.params.id));
+      } catch (error) {
+        if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+        throw error;
+      }
+    });
+
+    app.post<{ Params: { id: string }; Body: unknown }>("/api/equipos/:id/prestamo", async (request, reply) => {
+      if (rechazarSiNoEsIt(request, reply)) return reply;
+      const cuerpo = typeof request.body === "object" && request.body !== null ? (request.body as { persona?: unknown; devolucion?: unknown }) : {};
+      try {
+        const equipo = await prestarEquipo(almacen, request.params.id, cuerpo.persona, cuerpo.devolucion, reloj);
+        return await reply.code(201).send(equipo);
       } catch (error) {
         if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
         throw error;

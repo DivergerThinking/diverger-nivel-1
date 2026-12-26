@@ -79,8 +79,8 @@ describe("pantalla Mostrador de IT", () => {
     render(<Mostrador sesion={IT} />);
     const formulario = await screen.findByRole("form", { name: "Entregar un equipo" });
     expect(formulario.getAttribute("data-operacion")).toBe("prestamos.entregarEquipo");
-    expect(document.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-7");
-    expect(document.querySelector('select[name="id"] option[value="eq-2"]')).toBeNull();
+    expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-7");
+    expect(formulario.querySelector('select[name="id"] option[value="eq-2"]')).toBeNull();
     fireEvent.submit(formulario);
     expect((await screen.findByRole("status")).textContent).toBe("Portátil 07 queda prestado a luis.gomez@empresa.com hasta el 2099-11-20.");
     const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
@@ -106,6 +106,53 @@ describe("pantalla Mostrador de IT", () => {
     render(<Mostrador sesion={IT} />);
     await within(await screen.findByRole("grid", { name: "Equipos del mostrador" })).findByText("Proyector 02");
     expect(screen.getByRole("button", { name: "Entregar" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("presta un equipo disponible con la persona y la devolución, con el token de la sesión, y lo enseña prestado (HU-PRE-03, criterio 1)", async () => {
+    const prestado = { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+    const fetch = simular(() => respuesta(prestado, 201));
+    render(<Mostrador sesion={IT} />);
+    const formulario = await screen.findByRole("form", { name: "Prestar un equipo" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.prestarEquipo");
+    const selector = formulario.querySelector<HTMLSelectElement>('select[name="id"]');
+    expect(selector?.value).toBe("eq-2");
+    expect(formulario.querySelector('select[name="id"] option[value="eq-7"]')).toBeNull();
+    const persona = formulario.querySelector<HTMLInputElement>('input[name="persona"]');
+    const devolucion = formulario.querySelector<HTMLInputElement>('input[name="devolucion"]');
+    if (!persona || !devolucion) throw new Error("Faltan los campos persona y devolucion");
+    fireEvent.change(persona, { target: { value: "ana.perez@empresa.com" } });
+    fireEvent.change(devolucion, { target: { value: "2099-11-20" } });
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("status")).textContent).toBe("Proyector 02 queda prestado a ana.perez@empresa.com hasta el 2099-11-20.");
+    const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
+    await waitFor(() => {
+      expect(within(tabla).getByText("Proyector 02").closest('[role="row"]')?.textContent).toContain("prestado");
+    });
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-2/prestamo", {
+      method: "POST",
+      headers: { authorization: "Bearer token-de-it", "content-type": "application/json" },
+      body: JSON.stringify({ persona: "ana.perez@empresa.com", devolucion: "2099-11-20" }),
+    });
+  });
+
+  it.each<[number, string]>([
+    [400, "Faltan la persona o la fecha de devolución"],
+    [400, "La fecha de devolución no es válida"],
+    [409, "El equipo no está disponible"],
+    [404, "No existe el equipo"],
+  ])("si el préstamo falla con %i enseña tal cual «%s» (HU-PRE-03)", async (status, mensaje) => {
+    simular(() => respuesta({ error: mensaje }, status));
+    render(<Mostrador sesion={IT} />);
+    fireEvent.submit(await screen.findByRole("form", { name: "Prestar un equipo" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("sin equipos disponibles no deja prestar", async () => {
+    vi.stubGlobal("fetch", (ruta: string) => Promise.resolve(respuesta(ruta === "/api/equipos" ? [EQUIPOS[0]] : [])));
+    render(<Mostrador sesion={IT} />);
+    await within(await screen.findByRole("grid", { name: "Equipos del mostrador" })).findByText("Portátil 07");
+    expect(screen.getByRole("button", { name: "Prestar" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("la ve IT, porque GET /api/prestamos/vencidos le responde 200", async () => {
