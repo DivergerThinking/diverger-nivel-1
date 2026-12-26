@@ -646,6 +646,74 @@ describe("POST /api/equipos/{id}/devolucion (HU-PRE-04)", () => {
   });
 });
 
+describe("GET /api/prestamos/vencidos (HU-CON-01)", () => {
+  /** Un reloj que el test mueve: los préstamos se hacen un día y los vencidos se consultan otro. */
+  let ahora: Date;
+  const vencidos = () => app.inject({ method: "GET", url: "/api/prestamos/vencidos", headers: { authorization: "Bearer token-it" } });
+  const prestar = (id: string, persona: string, devolucion: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: { authorization: "Bearer token-it" }, payload: { persona, devolucion } });
+  const pedir = (id: string, devolucion: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: "Bearer token-luis" }, payload: { devolucion } });
+
+  beforeEach(async () => {
+    ahora = new Date("2026-12-01T11:00:00Z");
+    await app.close();
+    app = await servidor(crearRutas(() => ahora));
+  });
+
+  it("enseña primero el Portátil 07 y después el Monitor 03, cada uno con su persona; cada elemento lleva id, nombre, persona y devolucion (criterio 1)", async () => {
+    const monitor = await alta("Monitor 03");
+    const portatil = await alta("Portátil 07");
+    expect((await prestar(monitor, "ana.perez@empresa.com", "2026-12-20")).statusCode).toBe(201);
+    expect((await prestar(portatil, "luis.gomez@empresa.com", "2026-12-10")).statusCode).toBe(201);
+    ahora = new Date("2026-12-26T11:00:00Z");
+    const respuesta = await vencidos();
+    expect(respuesta.statusCode).toBe(200);
+    const lista = respuesta.json<Record<string, unknown>[]>();
+    expect(lista).toEqual([
+      { id: portatil, nombre: "Portátil 07", persona: "luis.gomez@empresa.com", devolucion: "2026-12-10" },
+      { id: monitor, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2026-12-20" },
+    ]);
+    for (const vencido of lista) expect(Object.keys(vencido).sort()).toEqual(["devolucion", "id", "nombre", "persona"]);
+  });
+
+  it("un préstamo que vence hoy no aparece (criterio 2)", async () => {
+    ahora = new Date("2026-12-26T11:00:00Z");
+    const proyector = await alta("Proyector 02");
+    expect((await prestar(proyector, "ana.perez@empresa.com", "2026-12-26")).statusCode).toBe(201);
+    const respuesta = await vencidos();
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("un equipo reservado con la devolución pasada no aparece, porque no está prestado (criterio 3)", async () => {
+    ahora = new Date("2026-11-20T11:00:00Z");
+    const portatil = await alta("Portátil 08");
+    expect((await pedir(portatil, "2026-12-01")).statusCode).toBe(201);
+    ahora = new Date("2026-12-26T11:00:00Z");
+    const respuesta = await vencidos();
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("un equipo devuelto deja de aparecer", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, "ana.perez@empresa.com", "2026-12-20");
+    ahora = new Date("2026-12-26T11:00:00Z");
+    await app.inject({ method: "POST", url: `/api/equipos/${monitor}/devolucion`, headers: { authorization: "Bearer token-it" } });
+    expect((await vencidos()).json()).toEqual([]);
+  });
+
+  it("«hoy» es el día en Madrid: pasada la medianoche de Madrid, lo que vencía ayer ya aparece", async () => {
+    const monitor = await alta("Monitor 03");
+    await prestar(monitor, "ana.perez@empresa.com", "2026-12-25");
+    ahora = new Date("2026-12-25T22:30:00Z");
+    expect((await vencidos()).json()).toEqual([]);
+    ahora = new Date("2026-12-25T23:30:00Z");
+    expect((await vencidos()).json()).toEqual([{ id: monitor, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2026-12-25" }]);
+  });
+});
+
 describe("validarPrestamoEnMostrador", () => {
   it("acepta una fecha anterior a hoy y quita los espacios alrededor de la persona", () => {
     expect(validarPrestamoEnMostrador(" ana.perez@empresa.com ", "2020-11-20")).toEqual({ persona: "ana.perez@empresa.com", devolucion: "2020-11-20" });
