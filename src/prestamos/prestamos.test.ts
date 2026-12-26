@@ -554,6 +554,98 @@ describe("POST /api/equipos/{id}/prestamo (HU-PRE-03)", () => {
   });
 });
 
+describe("POST /api/equipos/{id}/devolucion (HU-PRE-04)", () => {
+  const devolver = (id: string, token = "token-it") =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/devolucion`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const prestar = (id: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: { authorization: "Bearer token-it" }, payload: { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" } });
+  const pedir = (id: string) =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: "Bearer token-ana" }, payload: { devolucion: "2099-11-20" } });
+
+  beforeEach(async () => {
+    await app.close();
+    app = await servidor(crearRutas(RELOJ));
+  });
+
+  it("un técnico de IT apunta la devolución y el equipo queda disponible, sin persona ni devolución (criterio 1)", async () => {
+    const id = await alta("Monitor 03");
+    expect((await prestar(id)).statusCode).toBe(201);
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Monitor 03", estado: "disponible" });
+    expect((await consultar("token-it")).json()).toEqual([{ id, nombre: "Monitor 03", estado: "disponible" }]);
+  });
+
+  it("el préstamo queda devuelto y el equipo se puede volver a prestar", async () => {
+    const id = await alta("Monitor 03");
+    await prestar(id);
+    await devolver(id);
+    expect(await almacen.listar<DocumentoPrestamo>(PRESTAMOS)).toEqual([
+      expect.objectContaining({ equipoId: id, persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "devuelto" }),
+    ]);
+    expect((await almacen.obtener<DocumentoEstadoEquipo>(ESTADOS, id))?.prestamoId).toBeUndefined();
+    expect((await prestar(id)).statusCode).toBe(201);
+  });
+
+  it("un equipo prestado tras una entrega también se devuelve", async () => {
+    const id = await alta("Monitor 03");
+    await pedir(id);
+    expect((await app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: "Bearer token-it" } })).statusCode).toBe(200);
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Monitor 03", estado: "disponible" });
+  });
+
+  it("un equipo reservado recibe 409 «El equipo no está prestado» y sigue reservado (criterio 2)", async () => {
+    const id = await alta("Monitor 03");
+    expect((await pedir(id)).statusCode).toBe(201);
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+    expect((await consultar("token-it")).json()).toEqual([
+      { id, nombre: "Monitor 03", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("un equipo disponible recibe 409 «El equipo no está prestado»", async () => {
+    const id = await alta("Monitor 03");
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("un equipo ya devuelto recibe 409 «El equipo no está prestado»", async () => {
+    const id = await alta("Monitor 03");
+    await prestar(id);
+    expect((await devolver(id)).statusCode).toBe(200);
+    const respuesta = await devolver(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está prestado" });
+  });
+
+  it("un equipo que no existe recibe 404 «No existe el equipo» (criterio 3)", async () => {
+    const respuesta = await devolver("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("un empleado que no es de IT recibe 403 «Solo IT puede hacer esto.» y el equipo sigue prestado", async () => {
+    const id = await alta("Monitor 03");
+    await prestar(id);
+    const respuesta = await devolver(id, "token-luis");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo IT puede hacer esto." });
+    expect((await consultar("token-it")).json<{ estado: string }[]>()[0]?.estado).toBe("prestado");
+  });
+
+  it("sin persona en la petición responde 401 «Inicia sesión con Google.»", async () => {
+    const id = await alta("Monitor 03");
+    const respuesta = await devolver(id, "");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+  });
+});
+
 describe("validarPrestamoEnMostrador", () => {
   it("acepta una fecha anterior a hoy y quita los espacios alrededor de la persona", () => {
     expect(validarPrestamoEnMostrador(" ana.perez@empresa.com ", "2020-11-20")).toEqual({ persona: "ana.perez@empresa.com", devolucion: "2020-11-20" });

@@ -47,6 +47,7 @@ export const NO_EXISTE = "No existe el equipo";
 export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
+export const NO_PRESTADO = "El equipo no está prestado";
 
 /** Un error de una operación del contexto, con el código y el mensaje que responde la API. */
 export class ErrorDePrestamos extends Error {
@@ -197,6 +198,27 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
       const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, guardado.prestamoId);
       if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" });
     }
+    tx.guardar(ESTADOS, equipoId, estado);
+    return equipoConEstado(equipo.id, equipo.nombre, estado);
+  });
+}
+
+/**
+ * Una devolución: el equipo prestado vuelve a disponible, sin persona ni fecha de devolución, y su Préstamo queda
+ * devuelto para el Historial. El estado se lee y se escribe en una sola transacción, así que solo se devuelve un equipo
+ * que sigue prestado.
+ */
+export async function devolverEquipo(almacen: Almacen, equipoId: string): Promise<Equipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const guardado = await tx.obtener<DocumentoEstadoEquipo>(ESTADOS, equipoId);
+    if (guardado?.estado !== "prestado") throw new ErrorDePrestamos(409, NO_PRESTADO);
+    if (guardado.prestamoId !== undefined) {
+      const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, guardado.prestamoId);
+      if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "devuelto" });
+    }
+    const estado: DocumentoEstadoEquipo = { equipoId, estado: "disponible" };
     tx.guardar(ESTADOS, equipoId, estado);
     return equipoConEstado(equipo.id, equipo.nombre, estado);
   });

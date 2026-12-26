@@ -12,6 +12,7 @@ const VENCIDOS = [{ id: "eq-7", nombre: "Portátil 07", persona: "luis.gomez@emp
 const EQUIPOS = [
   { id: "eq-7", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
   { id: "eq-2", nombre: "Proyector 02", estado: "disponible" },
+  { id: "eq-3", nombre: "Monitor 03", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
 ];
 
 function respuesta(cuerpo: unknown, status = 200): Response {
@@ -153,6 +154,51 @@ describe("pantalla Mostrador de IT", () => {
     render(<Mostrador sesion={IT} />);
     await within(await screen.findByRole("grid", { name: "Equipos del mostrador" })).findByText("Portátil 07");
     expect(screen.getByRole("button", { name: "Prestar" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("apunta la devolución del equipo prestado con el token de la sesión y lo enseña disponible, sin persona ni devolución (HU-PRE-04, criterio 1)", async () => {
+    const disponible = { id: "eq-3", nombre: "Monitor 03", estado: "disponible" };
+    const fetch = simular(() => respuesta(disponible));
+    render(<Mostrador sesion={IT} />);
+    const formulario = await screen.findByRole("form", { name: "Apuntar una devolución" });
+    expect(formulario.getAttribute("data-operacion")).toBe("prestamos.devolverEquipo");
+    await waitFor(() => {
+      expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-3");
+    });
+    expect(formulario.querySelector('select[name="id"] option[value="eq-7"]')).toBeNull();
+    expect(formulario.querySelector('select[name="id"] option[value="eq-2"]')).toBeNull();
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("status")).textContent).toBe("Monitor 03 vuelve a estar disponible.");
+    const tabla = screen.getByRole("grid", { name: "Equipos del mostrador" });
+    await waitFor(() => {
+      const fila = within(tabla).getByText("Monitor 03").closest('[role="row"]');
+      expect(fila?.textContent).toContain("disponible");
+      expect(fila?.textContent).not.toContain("ana.perez@empresa.com");
+      expect(fila?.textContent).not.toContain("2099-11-20");
+    });
+    expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
+  });
+
+  it.each<[number, string]>([
+    [409, "El equipo no está prestado"],
+    [404, "No existe el equipo"],
+  ])("si la devolución falla con %i enseña tal cual «%s» (HU-PRE-04)", async (status, mensaje) => {
+    simular(() => respuesta({ error: mensaje }, status));
+    render(<Mostrador sesion={IT} />);
+    const formulario = await screen.findByRole("form", { name: "Apuntar una devolución" });
+    await waitFor(() => {
+      expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-3");
+    });
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("sin equipos prestados no deja apuntar una devolución", async () => {
+    vi.stubGlobal("fetch", (ruta: string) => Promise.resolve(respuesta(ruta === "/api/equipos" ? [EQUIPOS[0], EQUIPOS[1]] : [])));
+    render(<Mostrador sesion={IT} />);
+    await within(await screen.findByRole("grid", { name: "Equipos del mostrador" })).findByText("Portátil 07");
+    expect(screen.getByRole("button", { name: "Apuntar devolución" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("la ve IT, porque GET /api/prestamos/vencidos le responde 200", async () => {
