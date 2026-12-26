@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-ACC-01",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez",
+      "staging": true
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "steps": [
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200
+        }
+      ],
+      "text": "7b387c6e1ec2aaf7"
+    },
+    {
+      "criterion": 2,
+      "notExecutable": "Necesita el token de la cuenta de servicio del inventario, que el validador no tiene",
+      "text": "be941eded6247307"
+    },
+    {
+      "criterion": 3,
+      "steps": [
+        {
+          "as": null,
+          "request": "GET /api/equipos",
+          "status": 401,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Inicia sesión con Google."
+            }
+          ]
+        }
+      ],
+      "text": "db59ee6692a0fcb0"
+    },
+    {
+      "criterion": 4,
+      "notExecutable": "Necesita un token de Google emitido para otro cliente OAuth",
+      "text": "cc7609193ff4c94f"
+    },
+    {
+      "criterion": 5,
+      "notExecutable": "Necesita un token de Google con el correo sin verificar",
+      "text": "bfa2f7f74bc0cacc"
+    },
+    {
+      "criterion": 6,
+      "notExecutable": "Depende del inicio de sesión en la pantalla, y la API no lo dice",
+      "text": "2c7699e5067cb9ec"
+    }
+  ]
+}

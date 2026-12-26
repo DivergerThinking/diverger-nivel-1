@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-PRE-01",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "check": [
+            {
+              "field": "nombre",
+              "equals": "Portátil {{aleatorio}}"
+            },
+            {
+              "field": "estado",
+              "equals": "disponible"
+            },
+            {
+              "present": "id"
+            }
+          ]
+        }
+      ],
+      "text": "059437169d4d53e6"
+    },
+    {
+      "criterion": 2,
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {},
+          "status": 400,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Falta el nombre del equipo"
+            }
+          ]
+        }
+      ],
+      "text": "8f72d7c6ef8a147a"
+    },
+    {
+      "criterion": 3,
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": " portátil {{aleatorio}} "
+          },
+          "status": 409,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Ya hay un equipo con ese nombre"
+            }
+          ]
+        }
+      ],
+      "text": "797709b691f89560"
+    },
+    {
+      "criterion": 4,
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": ""
+          },
+          "status": 400,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Falta el nombre del equipo"
+            }
+          ]
+        }
+      ],
+      "text": "619e2ef6eefcc96d"
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-SOL-02",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    },
+    "ana": {
+      "email": "ana.perez@empresa.com",
+      "name": "Ana Pérez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201,
+          "check": [
+            {
+              "field": "estado",
+              "equals": "reservado"
+            },
+            {
+              "field": "persona",
+              "equals": "{{email_luis}}"
+            },
+            {
+              "field": "devolucion",
+              "equals": "2099-11-20"
+            }
+          ]
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "reservado"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "2726655299c5d278"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "today": "2026-12-26"
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2026-12-20"
+          },
+          "status": 400,
+          "check": [
+            {
+              "field": "error",
+              "equals": "La fecha de devolución ya ha pasado"
+            }
+          ]
+        }
+      ],
+      "text": "d7d289f264f70af1"
+    },
+    {
+      "criterion": 3,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2026-02-30"
+          },
+          "status": 400,
+          "check": [
+            {
+              "field": "error",
+              "equals": "La fecha de devolución no es válida"
+            }
+          ]
+        }
+      ],
+      "text": "b25da707ceee2f15"
+    },
+    {
+      "criterion": 4,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {},
+          "status": 400,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Falta la fecha de devolución"
+            }
+          ]
+        }
+      ],
+      "text": "b829a76792d86998"
+    },
+    {
+      "criterion": 5,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "ana",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 409,
+          "check": [
+            {
+              "field": "error",
+              "equals": "El equipo no está disponible"
+            }
+          ]
+        }
+      ],
+      "text": "320f96344dbf8af4"
+    },
+    {
+      "criterion": 6,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "together": [
+            {
+              "as": "ana",
+              "request": "POST /api/equipos/{{equipo}}/solicitud",
+              "body": {
+                "devolucion": "2099-11-20"
+              }
+            },
+            {
+              "as": "luis",
+              "request": "POST /api/equipos/{{equipo}}/solicitud",
+              "body": {
+                "devolucion": "2099-11-20"
+              }
+            }
+          ],
+          "answers": [
+            {
+              "status": 201,
+              "save": {
+                "ganadora": "persona"
+              }
+            },
+            {
+              "status": 409,
+              "check": [
+                {
+                  "field": "error",
+                  "equals": "El equipo no está disponible"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "reservado",
+                "persona": "{{ganadora}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "0b08df89fdc35d80"
+    },
+    {
+      "criterion": 7,
+      "steps": [
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/no-existe/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 404,
+          "check": [
+            {
+              "field": "error",
+              "equals": "No existe el equipo"
+            }
+          ]
+        }
+      ],
+      "text": "d0ba5e5baaca33bb"
+    }
+  ]
+}

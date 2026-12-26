@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-SOL-01",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    },
+    "ana": {
+      "email": "ana.perez@empresa.com",
+      "name": "Ana Pérez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "libre": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Proyector {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "prestado": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{prestado}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "contains": {
+                "id": "{{libre}}",
+                "estado": "disponible"
+              }
+            },
+            {
+              "contains": {
+                "id": "{{prestado}}",
+                "estado": "prestado",
+                "persona": "{{email_ana}}",
+                "devolucion": "2099-11-20"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "74602464a77ff35f"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "libre": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "contains": {
+                "id": "{{libre}}",
+                "estado": "disponible"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "49bd81c60ccf5656"
+    },
+    {
+      "criterion": 3,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "reservado",
+                "persona": "{{email_luis}}",
+                "devolucion": "2099-11-20"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "8702c1fd4737a7d7"
+    },
+    {
+      "criterion": 4,
+      "notExecutable": "Necesita un token de Google caducado",
+      "text": "31a58bfb9b52fb31"
+    }
+  ]
+}
