@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "C-002",
   "title": "Días de retraso en los préstamos vencidos",
-  "status": "proposed",
+  "status": "applied",
   "request": "Quiero cambiar la historia HU-CON-01, la de los préstamos vencidos, que ya está construida: la pantalla de préstamos vencidos tiene que decir también cuántos días de retraso lleva cada préstamo, en días naturales desde su fecha de devolución hasta hoy en Madrid. No es una historia nueva: es la misma lista, y sus criterios tienen que recogerlo. La API no cambia, porque la usa el inventario de IT, y lo que ya muestra la lista y su orden siguen igual.",
   "stories": {
     "added": [],
@@ -64,5 +64,60 @@
     "removed": []
   },
   "newContexts": [],
-  "contracts": []
+  "contracts": [],
+  "appliedAt": "2026-12-27T17:57:05Z",
+  "report": {
+    "stories": {
+      "added": [],
+      "modified": [
+        "HU-CON-01"
+      ],
+      "removed": []
+    },
+    "contexts": {
+      "added": []
+    },
+    "contracts": [],
+    "features": [
+      {
+        "story": "HU-CON-01",
+        "path": "tests/aceptacion/HU-CON-01.feature",
+        "action": "regenerated",
+        "scenarios": {
+          "added": [
+            "HU-CON-01 criterio 4",
+            "HU-CON-01 criterio 5",
+            "HU-CON-01 criterio 6",
+            "HU-CON-01 criterio 7"
+          ],
+          "changed": [],
+          "removed": [],
+          "unchanged": [
+            "HU-CON-01 criterio 1",
+            "HU-CON-01 criterio 2",
+            "HU-CON-01 criterio 3"
+          ]
+        }
+      }
+    ],
+    "tasksToReview": [
+      {
+        "task": "HU-CON-01-prestamos",
+        "story": "HU-CON-01",
+        "status": "done"
+      }
+    ],
+    "instructions": {
+      "file": "CLAUDE.md",
+      "contexts": [
+        "equipos",
+        "prestamos"
+      ],
+      "short": false,
+      "longerThanLimit": false,
+      "skipped": null,
+      "changed": true
+    },
+    "notApplied": "Los términos del glosario y los esquemas de eventos que trae la propuesta no se aplican: se pasan a spec/ con /diverger-architect:design"
+  }
 }

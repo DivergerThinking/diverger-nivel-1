@@ -21,6 +21,7 @@ Guarda qué le pasa a cada **Equipo** con el tiempo: su **Estado del equipo**, a
 - Un **Préstamo en el mostrador** solo se hace sobre un equipo disponible; IT puede poner una fecha anterior a hoy.
 - Solo se apunta la devolución de un equipo `prestado`; vuelve a `disponible` sin persona ni fecha.
 - Un **Préstamo vencido** es un equipo `prestado` con fecha de devolución anterior a hoy en Madrid.
+- Los **Días de retraso** de un préstamo vencido son los días naturales desde su fecha de devolución hasta hoy en Madrid: uno que vencía ayer lleva 1. Se restan días del calendario, no horas, para que el cambio de hora no altere la cuenta. Los calcula la pantalla de préstamos vencidos a partir de `devolucion`; no se guardan ni salen en la API.
 - Entregar, prestar en el mostrador, apuntar devoluciones, ver los vencidos y ver el historial solo los hace una **Cuenta de IT**; cualquier otra recibe 403 «Solo IT puede hacer esto.».
 - Las reglas de fecha se comprueban con un reloj que el código recibe, para que los tests no dependan del día.
 
