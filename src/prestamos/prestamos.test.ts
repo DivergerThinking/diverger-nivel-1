@@ -678,6 +678,15 @@ describe("GET /api/prestamos/vencidos (HU-CON-01)", () => {
     for (const vencido of lista) expect(Object.keys(vencido).sort()).toEqual(["devolucion", "id", "nombre", "persona"]);
   });
 
+  it("la respuesta sigue sin los días de retraso: el Monitor 03 lleva solo id, nombre, persona y devolucion (criterio 7, cambio C-002)", async () => {
+    const monitor = await alta("Monitor 03");
+    expect((await prestar(monitor, "ana.perez@empresa.com", "2026-12-20")).statusCode).toBe(201);
+    ahora = new Date("2026-12-26T11:00:00Z");
+    const respuesta = await vencidos();
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toStrictEqual([{ id: monitor, nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2026-12-20" }]);
+  });
+
   it("un préstamo que vence hoy no aparece (criterio 2)", async () => {
     ahora = new Date("2026-12-26T11:00:00Z");
     const proyector = await alta("Proyector 02");

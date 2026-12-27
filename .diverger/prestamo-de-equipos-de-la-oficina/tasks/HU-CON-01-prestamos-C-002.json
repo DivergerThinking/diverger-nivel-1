@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-CON-01-prestamos-C-002",
   "title": "Préstamos: ver los préstamos vencidos (HU-CON-01, cambio C-002)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-CON-01",
   "context": "prestamos",
   "change": "C-002",
