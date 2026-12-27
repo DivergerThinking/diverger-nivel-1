@@ -4,10 +4,10 @@
 
 - **Id:** `prestamos-equipos`
 - **Quién la ve:** cualquier persona con la sesión iniciada.
-- **Historias:** HU-ACC-01, HU-SOL-01, HU-SOL-02
-- **Operaciones:** `prestamos.listarEquipos` (`GET /api/equipos`): HU-ACC-01, HU-SOL-01, HU-SOL-02; `prestamos.pedirEquipo` (`POST /api/equipos/{id}/solicitud`): HU-SOL-02
+- **Historias:** HU-ACC-01, HU-SOL-01, HU-SOL-02, HU-SOL-03
+- **Operaciones:** `prestamos.listarEquipos` (`GET /api/equipos`): HU-ACC-01, HU-SOL-01, HU-SOL-02, HU-SOL-03; `prestamos.pedirEquipo` (`POST /api/equipos/{id}/solicitud`): HU-SOL-02; `prestamos.anularReserva` (`POST /api/equipos/{id}/anulacion`): HU-SOL-03
 - **Qué enseña:** la lista de equipos con su `nombre` y su `estado`; si está reservado o prestado, también su `persona` y su `devolucion`.
-- **Qué hace la persona:** en un equipo disponible, escribe la fecha de devolución y lo pide; si falla, ve el mensaje de la API («Falta la fecha de devolución», «La fecha de devolución no es válida», «La fecha de devolución ya ha pasado», «El equipo no está disponible» o «No existe el equipo»).
+- **Qué hace la persona:** en un equipo disponible, escribe la fecha de devolución y lo pide; si falla, ve el mensaje de la API («Falta la fecha de devolución», «La fecha de devolución no es válida», «La fecha de devolución ya ha pasado», «El equipo no está disponible» o «No existe el equipo»). También elige una de sus reservas y la anula: solo se le ofrecen los equipos reservados cuya `persona` es el correo de su sesión, sin distinguir mayúsculas, y al anularla ve el equipo `disponible` en la lista; si falla, ve el mensaje de la API («Solo puede anular la reserva quien la hizo», «El equipo no está reservado» o «No existe el equipo»).
 
 ## Mostrador de IT
 
@@ -24,7 +24,7 @@
 - **Quién la ve:** solo IT (lo dice `prestamos.listarVencidos`, que responde 403 a quien no es de IT).
 - **Historias:** HU-CON-01
 - **Operaciones:** `prestamos.listarVencidos` (`GET /api/prestamos/vencidos`)
-- **Qué enseña:** los préstamos vencidos, del más antiguo al más reciente, con el `nombre` del equipo, la `persona` y la `devolucion`.
+- **Qué enseña:** los préstamos vencidos, del más antiguo al más reciente, con el `nombre` del equipo, la `persona`, la `devolucion` y los días de retraso, que calcula la pantalla.
 - **Qué hace la persona:** nada; solo los consulta.
 
 ## Historial de un equipo

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-SOL-03-prestamos",
+  "title": "Préstamos: anular mi reserva (HU-SOL-03)",
+  "status": "pending",
+  "story": "HU-SOL-03",
+  "context": "prestamos",
+  "modules": [
+    "src/prestamos",
+    "web/prestamos"
+  ],
+  "screens": [
+    {
+      "id": "prestamos-equipos",
+      "operations": [
+        "prestamos.listarEquipos",
+        "prestamos.anularReserva"
+      ]
+    }
+  ],
+  "contracts": [
+    "spec/contextos/prestamos/api.openapi.json"
+  ],
+  "dependsOn": [
+    "HU-PRE-02-prestamos",
+    "HU-SOL-02-prestamos",
+    "HU-PRE-01-equipos"
+  ]
+}
