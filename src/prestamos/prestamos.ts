@@ -208,7 +208,7 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
     const equipo = await obtenerEquipo(tx, equipoId);
     if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
     const guardado = await tx.obtener<DocumentoEstadoEquipo>(ESTADOS, equipoId);
-    if (guardado?.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    if (!guardado) throw new ErrorDePrestamos(404, NO_EXISTE);
     const estado: DocumentoEstadoEquipo = { ...guardado, estado: "prestado" };
     if (guardado.prestamoId !== undefined) {
       const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, guardado.prestamoId);

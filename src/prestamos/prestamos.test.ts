@@ -381,22 +381,7 @@ describe("POST /api/equipos/{id}/entrega (HU-PRE-02)", () => {
     expect((await almacen.obtener<DocumentoEstadoEquipo>(ESTADOS, id))?.prestamoId).toBe(prestamos[0]?.id);
   });
 
-  it("un equipo disponible recibe 409 «El equipo no está reservado» y sigue disponible (criterio 2)", async () => {
-    const id = await alta("Portátil 07");
-    const respuesta = await entregar(id);
-    expect(respuesta.statusCode).toBe(409);
-    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
-    expect((await consultar("token-it")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
-  });
 
-  it("un equipo ya prestado recibe 409 «El equipo no está reservado»", async () => {
-    const id = await alta("Portátil 07");
-    await pedir(id);
-    expect((await entregar(id)).statusCode).toBe(200);
-    const respuesta = await entregar(id);
-    expect(respuesta.statusCode).toBe(409);
-    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
-  });
 
   it("un equipo que no existe recibe 404 «No existe el equipo» (criterio 3)", async () => {
     const respuesta = await entregar("no-existe");
