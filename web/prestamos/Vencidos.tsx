@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
 import { Aviso, Tabla } from "../kit/index.js";
+import { diasDeRetraso } from "./retraso.js";
 
 interface Vencido {
   id: string;
@@ -12,20 +13,26 @@ interface Vencido {
 /**
  * Préstamos vencidos (spec/contextos/prestamos/pantallas.md, «prestamos-vencidos»), solo para IT: al abrirla lee los
  * préstamos vencidos con GET /api/prestamos/vencidos y los enseña en el orden en que llegan, del más antiguo al más
- * reciente, con el nombre del equipo, la persona y la devolución. La persona solo los consulta. Si la API falla, enseña
- * su mensaje tal cual.
+ * reciente, con el nombre del equipo, la persona, la devolución y los días de retraso (cambio C-002), que calcula la
+ * pantalla con el día de Madrid del momento en que carga la lista. La persona solo los consulta. Si la API falla,
+ * enseña su mensaje tal cual. `ahora` es el reloj: los tests lo fijan.
  */
-export function Vencidos({ sesion }: { sesion: Sesion }) {
-  const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
+const RELOJ = () => new Date();
+
+export function Vencidos({ sesion, ahora = RELOJ }: { sesion: Sesion; ahora?: () => Date }) {
+  const [vencidos, setVencidos] = useState<(Vencido & { diasDeRetraso: number })[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api<Vencido[]>(sesion, "/api/prestamos/vencidos")
-      .then(setVencidos)
+      .then((lista) => {
+        const momento = ahora();
+        setVencidos(lista.map((v) => ({ ...v, diasDeRetraso: diasDeRetraso(v.devolucion, momento) })));
+      })
       .catch((motivo: unknown) => {
         setError(motivo instanceof Error ? motivo.message : String(motivo));
       });
-  }, [sesion]);
+  }, [sesion, ahora]);
 
   return (
     <section aria-labelledby="prestamos-vencidos">
@@ -39,8 +46,15 @@ export function Vencidos({ sesion }: { sesion: Sesion }) {
             { id: "nombre", titulo: "Equipo" },
             { id: "persona", titulo: "Persona" },
             { id: "devolucion", titulo: "Devolución" },
+            { id: "diasDeRetraso", titulo: "Días de retraso" },
           ]}
-          filas={vencidos.map((v) => ({ id: v.id, nombre: v.nombre, persona: v.persona, devolucion: v.devolucion }))}
+          filas={vencidos.map((v) => ({
+            id: v.id,
+            nombre: v.nombre,
+            persona: v.persona,
+            devolucion: v.devolucion,
+            diasDeRetraso: v.diasDeRetraso,
+          }))}
           vacia="No hay préstamos vencidos."
         />
       )}
