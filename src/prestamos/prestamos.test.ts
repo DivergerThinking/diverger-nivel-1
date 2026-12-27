@@ -758,6 +758,20 @@ describe("GET /api/equipos/{id}/historial (HU-CON-02)", () => {
     expect(respuesta.json()).toEqual([{ persona: "ana.perez@empresa.com", devolucion: "2099-11-20", estado: "prestado" }]);
   });
 
+  it("con dos préstamos devueltos del mismo día, enseña primero el que empezó más tarde", async () => {
+    const id = await alta("Portátil 07");
+    ahora = new Date("2026-11-10T08:00:00Z").getTime();
+    expect((await prestar(id, "ana.perez@empresa.com", "2026-11-10")).statusCode).toBe(201);
+    expect((await devolver(id)).statusCode).toBe(200);
+    ahora = new Date("2026-11-10T15:00:00Z").getTime();
+    expect((await prestar(id, "luis.gomez@empresa.com", "2026-11-10")).statusCode).toBe(201);
+    expect((await devolver(id)).statusCode).toBe(200);
+    expect((await historial(id)).json()).toEqual([
+      { persona: "luis.gomez@empresa.com", devolucion: "2026-11-10", estado: "devuelto" },
+      { persona: "ana.perez@empresa.com", devolucion: "2026-11-10", estado: "devuelto" },
+    ]);
+  });
+
   it("un préstamo entregado sale como prestado", async () => {
     const id = await alta("Monitor 03");
     await pedir(id, "token-ana", "2099-11-20");

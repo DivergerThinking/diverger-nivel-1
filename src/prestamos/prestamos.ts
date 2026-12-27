@@ -130,7 +130,7 @@ export async function obtenerHistorial(almacen: Pick<Almacen, "obtener" | "lista
   const prestamos = (await almacen.listar<DocumentoPrestamo>(PRESTAMOS)).filter((p) => p.equipoId === equipoId);
   const enCurso = (p: DocumentoPrestamo) => (p.estado === "devuelto" ? 1 : 0);
   return prestamos
-    .sort((a, b) => b.inicio.slice(0, 10).localeCompare(a.inicio.slice(0, 10)) || enCurso(a) - enCurso(b))
+    .sort((a, b) => b.inicio.localeCompare(a.inicio) || enCurso(a) - enCurso(b))
     .map(({ persona, devolucion, estado }) => ({ persona, devolucion, estado }));
 }
 
