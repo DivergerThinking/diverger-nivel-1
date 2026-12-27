@@ -2,13 +2,17 @@
   "schemaVersion": 1,
   "story": "HU-CON-01",
   "env": {
-    "CORREOS_IT": "it@empresa.com"
+    "CORREOS_IT": "it@empresa.com,inventario@empresa.com"
   },
   "users": {
     "it": {
       "email": "it@empresa.com",
       "name": "IT",
       "staging": true
+    },
+    "inventario": {
+      "email": "inventario@empresa.com",
+      "name": "Inventario de IT"
     },
     "ana": {
       "email": "ana.perez@empresa.com",
@@ -188,6 +192,70 @@
         }
       ],
       "text": "a402a07026d229f7"
+    },
+    {
+      "criterion": 4,
+      "notExecutable": "Los días de retraso los calcula y los enseña la pantalla de préstamos vencidos; la API no los devuelve",
+      "text": "307aed885325b377"
+    },
+    {
+      "criterion": 5,
+      "notExecutable": "Los días de retraso los calcula la pantalla con la hora de Madrid en un navegador en UTC; la API no los devuelve",
+      "text": "8f5595cc7bcfb32e"
+    },
+    {
+      "criterion": 6,
+      "notExecutable": "Los días de retraso tras el cambio de hora los calcula y los enseña la pantalla; la API no los devuelve",
+      "text": "148a663991d36fce"
+    },
+    {
+      "criterion": 7,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "today": "2026-12-26"
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Monitor {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2026-12-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "inventario",
+          "request": "GET /api/prestamos/vencidos",
+          "status": 200,
+          "check": [
+            {
+              "field": "0",
+              "equals": {
+                "id": "{{equipo}}",
+                "nombre": "Monitor {{aleatorio}}",
+                "persona": "{{email_ana}}",
+                "devolucion": "2026-12-20"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "8a3f9500971236f3"
     }
   ]
 }
