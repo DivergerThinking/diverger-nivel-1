@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "C-002",
+  "title": "Días de retraso en los préstamos vencidos",
+  "status": "proposed",
+  "request": "Quiero cambiar la historia HU-CON-01, la de los préstamos vencidos, que ya está construida: la pantalla de préstamos vencidos tiene que decir también cuántos días de retraso lleva cada préstamo, en días naturales desde su fecha de devolución hasta hoy en Madrid. No es una historia nueva: es la misma lista, y sus criterios tienen que recogerlo. La API no cambia, porque la usa el inventario de IT, y lo que ya muestra la lista y su orden siguen igual.",
+  "stories": {
+    "added": [],
+    "modified": [
+      {
+        "id": "HU-CON-01",
+        "changes": {
+          "goal": "ver los préstamos cuya fecha de devolución es anterior a hoy y cuántos días de retraso lleva cada uno",
+          "context": "Viene de RQ.007 (peticion.md): la lista tiene los equipos prestados con fecha de devolución anterior a hoy, en Madrid, del más antiguo al más reciente. El cambio C-002 añade a la pantalla de préstamos vencidos los días de retraso de cada préstamo: los días naturales desde su fecha de devolución hasta hoy en Madrid. Los calcula la pantalla; GET /api/prestamos/vencidos no cambia, porque la usa el inventario de IT.",
+          "acceptanceCriteria": [
+            {
+              "type": "positive",
+              "given": "hoy 26 de diciembre de 2026 en Madrid, el «Monitor 03» prestado hasta el 20 de diciembre de 2026 y el «Portátil 07» prestado hasta el 10 de diciembre de 2026",
+              "when": "un técnico de IT consulta los vencidos",
+              "then": "ve primero el «Portátil 07» con devolución «2026-12-10» y después el «Monitor 03» con devolución «2026-12-20», cada uno con su persona; cada elemento de la respuesta lleva `id`, `nombre`, `persona` y `devolucion`"
+            },
+            {
+              "type": "negative",
+              "given": "hoy 26 de diciembre de 2026 en Madrid y el «Proyector 02» prestado hasta el 26 de diciembre de 2026",
+              "when": "un técnico de IT consulta los vencidos",
+              "then": "el «Proyector 02» no aparece en la lista"
+            },
+            {
+              "type": "negative",
+              "given": "hoy 26 de diciembre de 2026 en Madrid y el «Portátil 08» reservado hasta el 1 de diciembre de 2026",
+              "when": "un técnico de IT consulta los vencidos",
+              "then": "el «Portátil 08» no aparece en la lista, porque no está prestado"
+            },
+            {
+              "type": "positive",
+              "given": "hoy 26 de diciembre de 2026 en Madrid, el «Portátil 07» prestado hasta el 10 de diciembre de 2026, el «Monitor 03» prestado hasta el 20 de diciembre de 2026 y el «Proyector 02» prestado hasta el 25 de diciembre de 2026",
+              "when": "un técnico de IT abre la pantalla de préstamos vencidos",
+              "then": "ve, en este orden, el «Portátil 07» con 16 días de retraso, el «Monitor 03» con 6 y el «Proyector 02» con 1, cada uno también con su persona y su devolución"
+            },
+            {
+              "type": "positive",
+              "given": "las 23:30 UTC del 26 de diciembre de 2026, que en Madrid ya es 27 de diciembre, y el «Monitor 03» prestado hasta el 20 de diciembre de 2026",
+              "when": "un técnico de IT abre la pantalla de préstamos vencidos desde un navegador con la hora en UTC",
+              "then": "ve el «Monitor 03» con 7 días de retraso"
+            },
+            {
+              "type": "positive",
+              "given": "hoy 26 de octubre de 2026 en Madrid, un día después del cambio de hora, y el «Monitor 03» prestado hasta el 24 de octubre de 2026",
+              "when": "un técnico de IT abre la pantalla de préstamos vencidos",
+              "then": "ve el «Monitor 03» con 2 días de retraso"
+            },
+            {
+              "type": "negative",
+              "given": "hoy 26 de diciembre de 2026 en Madrid y el «Monitor 03» prestado hasta el 20 de diciembre de 2026",
+              "when": "el inventario de IT consulta GET /api/prestamos/vencidos",
+              "then": "recibe 200 y el elemento del «Monitor 03» lleva solo `id`, `nombre`, `persona` y `devolucion`, sin los días de retraso"
+            }
+          ],
+          "notes": "[SUPUESTO] Los días de retraso se muestran como un número en una columna propia, «Días de retraso», y solo en la pantalla de préstamos vencidos: la petición no fija el formato (ver propuesta.md de C-002).",
+          "definitionOfDone": "Criterios de aceptación probados.\n«Hoy» calculado con la hora de Madrid, también en la pantalla.\nDías de retraso probados con un reloj fijo.\nContrato de la API sin cambios.\nTextos revisados en español de España."
+        }
+      }
+    ],
+    "removed": []
+  },
+  "newContexts": [],
+  "contracts": []
+}
