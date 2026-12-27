@@ -1,6 +1,6 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "Préstamos", "version": "1.0.0" },
+  "info": { "title": "Préstamos", "version": "1.1.0" },
   "servers": [{ "url": "/" }],
   "security": [{ "google": [] }],
   "paths": {
@@ -26,6 +26,20 @@
           "401": { "$ref": "#/components/responses/SinSesion" },
           "404": { "$ref": "#/components/responses/NoExiste" },
           "409": { "$ref": "#/components/responses/NoDisponible" }
+        }
+      }
+    },
+    "/api/equipos/{id}/anulacion": {
+      "post": {
+        "operationId": "prestamos.anularReserva",
+        "summary": "Anular la reserva propia de un equipo que IT aún no ha entregado (solo quien la hizo)",
+        "parameters": [{ "$ref": "#/components/parameters/IdEquipo" }],
+        "responses": {
+          "200": { "description": "Equipo disponible, sin persona ni devolución", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Equipo" } } } },
+          "401": { "$ref": "#/components/responses/SinSesion" },
+          "403": { "description": "La reserva es de otra persona", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": "Solo puede anular la reserva quien la hizo" } } } },
+          "404": { "$ref": "#/components/responses/NoExiste" },
+          "409": { "description": "El equipo no está reservado: está disponible o ya se ha entregado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "error": "El equipo no está reservado" } } } }
         }
       }
     },
