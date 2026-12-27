@@ -14,8 +14,9 @@ interface Equipo {
  * Equipos (spec/contextos/prestamos/pantallas.md, «prestamos-equipos»), para cualquier persona con la sesión iniciada:
  * al abrirla lee los equipos con GET /api/equipos y enseña su nombre y su estado y, si está reservado o prestado, su
  * persona y su devolución. La persona elige un equipo disponible, escribe la fecha de devolución y lo pide con
- * POST /api/equipos/{id}/solicitud; el equipo queda reservado a su nombre en la lista. Si la API falla, enseña su
- * mensaje tal cual.
+ * POST /api/equipos/{id}/solicitud; el equipo queda reservado a su nombre en la lista. También elige una de sus reservas
+ * (solo los equipos reservados a su correo, sin distinguir mayúsculas) y la anula con POST /api/equipos/{id}/anulacion;
+ * el equipo queda disponible en la lista. Si la API falla, enseña su mensaje tal cual.
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -25,6 +26,10 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   const [enviando, setEnviando] = useState(false);
   const [errorSolicitud, setErrorSolicitud] = useState<string | null>(null);
   const [reservado, setReservado] = useState<Equipo | null>(null);
+  const [reservaElegida, setReservaElegida] = useState<string | null>(null);
+  const [anulando, setAnulando] = useState(false);
+  const [errorAnulacion, setErrorAnulacion] = useState<string | null>(null);
+  const [anulado, setAnulado] = useState<Equipo | null>(null);
 
   useEffect(() => {
     api<Equipo[]>(sesion, "/api/equipos")
@@ -38,15 +43,47 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   // Sin elegir, o si el elegido ya no está disponible, se pide el primero disponible.
   const id = disponibles.some((e) => e.id === elegido) ? elegido : (disponibles[0]?.id ?? null);
 
+  const actualizar = (equipo: Equipo) => {
+    setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+  };
+
+  const limpiarAvisos = () => {
+    setErrorSolicitud(null);
+    setReservado(null);
+    setErrorAnulacion(null);
+    setAnulado(null);
+  };
+
+  const correo = sesion.persona.email.trim().toLowerCase();
+  const misReservas = (equipos ?? []).filter((e) => e.estado === "reservado" && (e.persona ?? "").trim().toLowerCase() === correo);
+  // Sin elegir, o si la elegida ya no es una de sus reservas, se anula la primera.
+  const idReserva = misReservas.some((e) => e.id === reservaElegida) ? reservaElegida : (misReservas[0]?.id ?? null);
+
+  const anular = () => {
+    if (!idReserva) return;
+    setAnulando(true);
+    limpiarAvisos();
+    api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(idReserva)}/anulacion`, { metodo: "POST" })
+      .then((equipo) => {
+        setAnulado(equipo);
+        actualizar(equipo);
+      })
+      .catch((motivo: unknown) => {
+        setErrorAnulacion(motivo instanceof Error ? motivo.message : String(motivo));
+      })
+      .finally(() => {
+        setAnulando(false);
+      });
+  };
+
   const pedir = () => {
     if (!id) return;
     setEnviando(true);
-    setErrorSolicitud(null);
-    setReservado(null);
+    limpiarAvisos();
     api<Equipo>(sesion, `/api/equipos/${encodeURIComponent(id)}/solicitud`, { metodo: "POST", cuerpo: { devolucion } })
       .then((equipo) => {
         setReservado(equipo);
-        setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+        actualizar(equipo);
         setDevolucion("");
       })
       .catch((motivo: unknown) => {
@@ -95,6 +132,21 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
               {`${reservado.nombre} queda reservado a tu nombre hasta el ${reservado.devolucion ?? ""}. Recógelo en IT.`}
             </Aviso>
           )}
+          <Formulario etiqueta="Anular mi reserva" operacion="prestamos.anularReserva" alEnviar={anular}>
+            <Selector
+              etiqueta="Mi reserva"
+              nombre="id"
+              opciones={misReservas.map((e) => ({ id: e.id, texto: e.nombre }))}
+              valor={idReserva}
+              alCambiar={setReservaElegida}
+              textoVacio="No tienes reservas"
+            />
+            <Boton variante="peligro" enviar desactivado={anulando || !idReserva}>
+              Anular
+            </Boton>
+          </Formulario>
+          {errorAnulacion && <Aviso tipo="error">{errorAnulacion}</Aviso>}
+          {anulado && <Aviso tipo="exito">{`Has anulado tu reserva: ${anulado.nombre} queda disponible.`}</Aviso>}
         </>
       )}
     </section>

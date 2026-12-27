@@ -129,6 +129,75 @@ describe("pantalla Equipos", () => {
     expect(screen.getByRole("button", { name: "Pedir" }).hasAttribute("disabled")).toBe(true);
   });
 
+  describe("anular mi reserva (HU-SOL-03)", () => {
+    const RESERVAS = [
+      { id: "eq-7", nombre: "Portátil 07", estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+      { id: "eq-8", nombre: "Portátil 08", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ];
+
+    function simularAnulacion(anulacion: () => Response) {
+      const fetch = vi.fn((ruta: string) => Promise.resolve(ruta === "/api/equipos" ? respuesta(RESERVAS) : anulacion()));
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    }
+
+    it("solo ofrece anular sus reservas: la del Portátil 07 sí y la del Portátil 08 de Ana no (criterio 3)", async () => {
+      simularAnulacion(() => respuesta({}));
+      render(<Equipos sesion={SESION} />);
+      const formulario = await screen.findByRole("form", { name: "Anular mi reserva" });
+      expect(formulario.getAttribute("data-operacion")).toBe("prestamos.anularReserva");
+      await within(screen.getByRole("grid", { name: "Equipos" })).findByText("Portátil 08");
+      expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-7");
+      expect(formulario.querySelector('option[value="eq-7"]')).not.toBeNull();
+      expect(formulario.querySelector('option[value="eq-8"]')).toBeNull();
+    });
+
+    it("ofrece su reserva aunque el correo de la reserva cambie las mayúsculas", async () => {
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(respuesta([{ id: "eq-7", nombre: "Portátil 07", estado: "reservado", persona: "Luis.Gomez@Empresa.com", devolucion: "2099-11-20" }])),
+      );
+      render(<Equipos sesion={SESION} />);
+      const formulario = await screen.findByRole("form", { name: "Anular mi reserva" });
+      await within(screen.getByRole("grid", { name: "Equipos" })).findByText("Portátil 07");
+      expect(formulario.querySelector('option[value="eq-7"]')).not.toBeNull();
+    });
+
+    it("anula el Portátil 07 con el token de la sesión y lo ve disponible en la lista (criterio 3)", async () => {
+      const fetch = simularAnulacion(() => respuesta({ id: "eq-7", nombre: "Portátil 07", estado: "disponible" }));
+      render(<Equipos sesion={SESION} />);
+      const formulario = await screen.findByRole("form", { name: "Anular mi reserva" });
+      await within(screen.getByRole("grid", { name: "Equipos" })).findByText("Portátil 07");
+      fireEvent.submit(formulario);
+      expect((await screen.findByRole("status")).textContent).toBe("Has anulado tu reserva: Portátil 07 queda disponible.");
+      const fila = (await within(screen.getByRole("grid", { name: "Equipos" })).findByText("disponible")).closest('[role="row"]');
+      expect(fila?.textContent).toContain("Portátil 07");
+      expect(fila?.textContent).not.toContain("@");
+      expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-7/anulacion", { method: "POST", headers: { authorization: "Bearer token-de-luis" } });
+      expect(formulario.querySelector('option[value="eq-7"]')).toBeNull();
+    });
+
+    it("sin reservas a su nombre no deja anular", async () => {
+      vi.stubGlobal("fetch", () => Promise.resolve(respuesta([RESERVAS[1]])));
+      render(<Equipos sesion={SESION} />);
+      await within(await screen.findByRole("grid", { name: "Equipos" })).findByText("Portátil 08");
+      expect(screen.getByRole("button", { name: "Anular" }).hasAttribute("disabled")).toBe(true);
+    });
+
+    it.each<[number, string]>([
+      [403, "Solo puede anular la reserva quien la hizo"],
+      [409, "El equipo no está reservado"],
+      [404, "No existe el equipo"],
+    ])("si la anulación falla con %i enseña tal cual «%s»", async (status, mensaje) => {
+      simularAnulacion(() => respuesta({ error: mensaje }, status));
+      render(<Equipos sesion={SESION} />);
+      const formulario = await screen.findByRole("form", { name: "Anular mi reserva" });
+      await within(screen.getByRole("grid", { name: "Equipos" })).findByText("Portátil 07");
+      fireEvent.submit(formulario);
+      expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
+
   it("la ve cualquier persona con la sesión iniciada", () => {
     const pantalla = pantallas.find((p) => p.id === "prestamos-equipos");
     expect(pantalla).toBeDefined();

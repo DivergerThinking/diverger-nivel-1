@@ -421,6 +421,123 @@ describe("POST /api/equipos/{id}/entrega (HU-PRE-02)", () => {
   });
 });
 
+describe("POST /api/equipos/{id}/anulacion (HU-SOL-03)", () => {
+  const anular = (id: string, token = "token-luis") =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/anulacion`, headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const pedir = (id: string, token = "token-luis") =>
+    app.inject({ method: "POST", url: `/api/equipos/${id}/solicitud`, headers: { authorization: `Bearer ${token}` }, payload: { devolucion: "2099-11-20" } });
+  const entregar = (id: string) => app.inject({ method: "POST", url: `/api/equipos/${id}/entrega`, headers: { authorization: "Bearer token-it" } });
+  const historial = (id: string) => app.inject({ method: "GET", url: `/api/equipos/${id}/historial`, headers: { authorization: "Bearer token-it" } });
+
+  beforeEach(async () => {
+    await app.close();
+    app = await servidor(crearRutas(RELOJ));
+  });
+
+  it("quien hizo la reserva la anula y recibe 200 con el equipo disponible, sin persona ni devolución (criterio 1)", async () => {
+    const id = await alta("Portátil 07");
+    expect((await pedir(id)).statusCode).toBe(201);
+    const respuesta = await anular(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual({ id, nombre: "Portátil 07", estado: "disponible" });
+    expect((await consultar("token-luis")).json()).toEqual([{ id, nombre: "Portátil 07", estado: "disponible" }]);
+  });
+
+  it("con la reserva anulada, otra persona lo pide y queda reservado a su nombre (criterio 2)", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id);
+    expect((await anular(id)).statusCode).toBe(200);
+    const respuesta = await pedir(id, "token-ana");
+    expect(respuesta.statusCode).toBe(201);
+    expect(respuesta.json()).toMatchObject({ id, estado: "reservado", persona: "ana.perez@empresa.com" });
+  });
+
+  it("la reserva anulada se borra y no aparece en el historial (criterio 4)", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id);
+    await anular(id);
+    expect(await almacen.listar(PRESTAMOS)).toEqual([]);
+    const respuesta = await historial(id);
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([]);
+  });
+
+  it("anula aunque el correo de la sesión cambie las mayúsculas", async () => {
+    const id = await alta("Portátil 07");
+    await guardarEstado({ equipoId: id, estado: "reservado", persona: "Luis.Gomez@Empresa.com", devolucion: "2099-11-20" });
+    expect((await anular(id)).statusCode).toBe(200);
+  });
+
+  it("la reserva de otra persona recibe 403 «Solo puede anular la reserva quien la hizo» y sigue a su nombre (criterio 5)", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id, "token-ana");
+    const respuesta = await anular(id);
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo puede anular la reserva quien la hizo" });
+    expect((await consultar("token-luis")).json()).toEqual([
+      { id, nombre: "Portátil 07", estado: "reservado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("un técnico de IT recibe 403 «Solo puede anular la reserva quien la hizo» y sigue a su nombre (criterio 6)", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id, "token-ana");
+    const respuesta = await anular(id, "token-it");
+    expect(respuesta.statusCode).toBe(403);
+    expect(respuesta.json()).toEqual({ error: "Solo puede anular la reserva quien la hizo" });
+    expect((await consultar("token-it")).json<{ persona: string; estado: string }[]>()[0]).toMatchObject({ estado: "reservado", persona: "ana.perez@empresa.com" });
+    expect(await almacen.listar(PRESTAMOS)).toHaveLength(1);
+  });
+
+  it("un equipo ya entregado recibe 409 «El equipo no está reservado» y sigue prestado a su nombre (criterio 7)", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id);
+    expect((await entregar(id)).statusCode).toBe(200);
+    const respuesta = await anular(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+    expect((await consultar("token-luis")).json()).toEqual([
+      { id, nombre: "Portátil 07", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" },
+    ]);
+  });
+
+  it("un equipo disponible recibe 409 «El equipo no está reservado» (criterio 8)", async () => {
+    const id = await alta("Portátil 07");
+    const respuesta = await anular(id);
+    expect(respuesta.statusCode).toBe(409);
+    expect(respuesta.json()).toEqual({ error: "El equipo no está reservado" });
+  });
+
+  it("con la anulación y la entrega a la vez, una recibe 200 y la otra 409, y el equipo queda como dejó la que salió bien (criterio 9)", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id);
+    const respuestas = await Promise.all([anular(id), entregar(id)]);
+    expect(respuestas.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([200, 409]);
+    const ganadora = respuestas.find((r) => r.statusCode === 200)?.json<{ estado: string }>();
+    expect(respuestas.find((r) => r.statusCode === 409)?.json()).toEqual({ error: "El equipo no está reservado" });
+    const esperado =
+      ganadora?.estado === "prestado"
+        ? { id, nombre: "Portátil 07", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" }
+        : { id, nombre: "Portátil 07", estado: "disponible" };
+    expect((await consultar("token-luis")).json()).toEqual([esperado]);
+  });
+
+  it("un equipo que no existe recibe 404 «No existe el equipo» (criterio 10)", async () => {
+    const respuesta = await anular("no-existe");
+    expect(respuesta.statusCode).toBe(404);
+    expect(respuesta.json()).toEqual({ error: "No existe el equipo" });
+  });
+
+  it("sin persona en la petición responde 401 «Inicia sesión con Google.» y la reserva sigue", async () => {
+    const id = await alta("Portátil 07");
+    await pedir(id);
+    const respuesta = await anular(id, "");
+    expect(respuesta.statusCode).toBe(401);
+    expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
+    expect((await consultar("token-luis")).json<{ estado: string }[]>()[0]?.estado).toBe("reservado");
+  });
+});
+
 describe("POST /api/equipos/{id}/prestamo (HU-PRE-03)", () => {
   const prestar = (id: string, cuerpo: unknown, token = "token-it") =>
     app.inject({ method: "POST", url: `/api/equipos/${id}/prestamo`, headers: token ? { authorization: `Bearer ${token}` } : {}, payload: cuerpo as object });
