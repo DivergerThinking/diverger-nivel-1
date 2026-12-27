@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "C-001",
   "title": "Anular la reserva propia",
-  "status": "proposed",
+  "status": "applied",
   "request": "Quiero que un empleado pueda anular su propia reserva mientras IT no le haya entregado el equipo. A veces pide un portátil, ya no lo necesita y tiene que escribir a IT para que lo libere. Al anularla, el equipo vuelve a estar disponible para los demás. Nadie puede anular la reserva de otra persona, y si el equipo ya se ha entregado no se puede anular. Tiene que poder hacerse desde la pantalla de equipos.",
   "stories": {
     "added": [
@@ -13,7 +13,9 @@
         "title": "Anular mi reserva",
         "status": "draft",
         "priority": "must",
-        "contexts": ["prestamos"],
+        "contexts": [
+          "prestamos"
+        ],
         "role": "empleado",
         "goal": "anular mi reserva de un equipo mientras IT no me lo haya entregado",
         "benefit": "que el equipo quede libre para los demás sin tener que escribir a IT",
@@ -82,9 +84,15 @@
         ],
         "notes": "[SUPUESTO] El texto del 403, el uso de «El equipo no está reservado» para un equipo ya entregado y que la reserva anulada no aparezca en el historial: la petición no los fija (ver propuesta.md de C-001).",
         "definitionOfDone": "Criterios de aceptación probados, incluida la prueba de anulación y entrega simultáneas.\nMensajes de error idénticos a los del contrato.\nTextos revisados en español de España.",
-        "estimate": { "size": "M", "hours": 4 },
+        "estimate": {
+          "size": "M",
+          "hours": 4
+        },
         "storyPoints": 3,
-        "blockedBy": ["HU-SOL-02", "HU-PRE-02"],
+        "blockedBy": [
+          "HU-SOL-02",
+          "HU-PRE-02"
+        ],
         "blockedByReasons": {
           "HU-SOL-02": "Solo se anula una reserva hecha al pedir un equipo.",
           "HU-PRE-02": "La anulación compite con la entrega y se rechaza después de ella."
@@ -103,5 +111,41 @@
       "replaces": "spec/contextos/prestamos/api.openapi.json",
       "base": "1.0.0"
     }
-  ]
+  ],
+  "appliedAt": "2026-12-27T16:44:39Z",
+  "report": {
+    "stories": {
+      "added": [
+        "HU-SOL-03"
+      ],
+      "modified": [],
+      "removed": []
+    },
+    "contexts": {
+      "added": []
+    },
+    "contracts": [
+      {
+        "context": "prestamos",
+        "path": "spec/contextos/prestamos/api.openapi.json",
+        "from": "1.0.0",
+        "to": "1.1.0",
+        "compatible": true
+      }
+    ],
+    "features": [],
+    "tasksToReview": [],
+    "instructions": {
+      "file": "CLAUDE.md",
+      "contexts": [
+        "equipos",
+        "prestamos"
+      ],
+      "short": false,
+      "longerThanLimit": false,
+      "skipped": null,
+      "changed": true
+    },
+    "notApplied": "Los términos del glosario y los esquemas de eventos que trae la propuesta no se aplican: se pasan a spec/ con /diverger-architect:design"
+  }
 }

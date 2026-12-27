@@ -806,6 +806,95 @@
         "state": "partial",
         "pending": "DoR-08: depende de HU-PRE-04, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
+    },
+    {
+      "id": "HU-SOL-03",
+      "epic": "EP-02",
+      "kind": "story",
+      "title": "Anular mi reserva",
+      "status": "draft",
+      "priority": "must",
+      "role": "empleado",
+      "goal": "anular mi reserva de un equipo mientras IT no me lo haya entregado",
+      "benefit": "que el equipo quede libre para los demás sin tener que escribir a IT",
+      "context": "Viene del cambio C-001: a veces un empleado pide un portátil, ya no lo necesita y tiene que escribir a IT para que lo libere. Se hace desde la pantalla de equipos con POST /api/equipos/{id}/anulacion.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "el «Portátil 07» reservado a «luis.gomez@empresa.com» con devolución «2099-11-20»",
+          "when": "«luis.gomez@empresa.com» anula su reserva con POST /api/equipos/{id}/anulacion",
+          "then": "recibe 200 con el equipo en estado «disponible», sin persona ni devolución"
+        },
+        {
+          "type": "positive",
+          "given": "el «Portátil 07» con la reserva de «luis.gomez@empresa.com» ya anulada",
+          "when": "«ana.perez@empresa.com» lo pide con la devolución «2099-11-20»",
+          "then": "recibe 201 con el equipo en estado «reservado» y persona «ana.perez@empresa.com»"
+        },
+        {
+          "type": "positive",
+          "given": "el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Portátil 07» reservado a su nombre y el «Portátil 08» reservado a «ana.perez@empresa.com»",
+          "when": "elige entre sus reservas el «Portátil 07» y la anula",
+          "then": "ve el «Portátil 07» en estado «disponible» en la lista, y la pantalla no le ofrece anular la reserva del «Portátil 08»"
+        },
+        {
+          "type": "positive",
+          "given": "el «Portátil 07», sin préstamos anteriores, con la reserva de «luis.gomez@empresa.com» ya anulada",
+          "when": "un técnico de IT consulta su historial",
+          "then": "recibe 200 con la lista vacía, porque la reserva anulada no aparece"
+        },
+        {
+          "type": "negative",
+          "given": "el «Portátil 07» reservado a «ana.perez@empresa.com» con devolución «2099-11-20»",
+          "when": "«luis.gomez@empresa.com» intenta anular la reserva",
+          "then": "recibe 403 con {\"error\": \"Solo puede anular la reserva quien la hizo\"} y el equipo sigue reservado a «ana.perez@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "el «Portátil 07» reservado a «ana.perez@empresa.com» y un técnico de IT con la cuenta «it@empresa.com»",
+          "when": "el técnico de IT intenta anular la reserva",
+          "then": "recibe 403 con {\"error\": \"Solo puede anular la reserva quien la hizo\"} y el equipo sigue reservado a «ana.perez@empresa.com»"
+        },
+        {
+          "type": "negative",
+          "given": "el «Portátil 07» que «luis.gomez@empresa.com» reservó y que IT ya le ha entregado",
+          "when": "«luis.gomez@empresa.com» intenta anular la reserva",
+          "then": "recibe 409 con {\"error\": \"El equipo no está reservado\"} y el equipo sigue prestado a su nombre"
+        },
+        {
+          "type": "negative",
+          "given": "el «Portátil 07» disponible",
+          "when": "un empleado intenta anular su reserva",
+          "then": "recibe 409 con {\"error\": \"El equipo no está reservado\"}"
+        },
+        {
+          "type": "negative",
+          "given": "el «Portátil 07» reservado a «luis.gomez@empresa.com»",
+          "when": "llegan a la vez su anulación y la entrega de IT",
+          "then": "una recibe 200 y la otra 409 con {\"error\": \"El equipo no está reservado\"}, y el equipo queda disponible si salió bien la anulación o prestado a «luis.gomez@empresa.com» si salió bien la entrega"
+        },
+        {
+          "type": "negative",
+          "given": "no existe ningún equipo con el id «no-existe»",
+          "when": "un empleado intenta anular su reserva",
+          "then": "recibe 404 con {\"error\": \"No existe el equipo\"}"
+        }
+      ],
+      "notes": "[SUPUESTO] El texto del 403, el uso de «El equipo no está reservado» para un equipo ya entregado y que la reserva anulada no aparezca en el historial: la petición no los fija (ver propuesta.md de C-001).",
+      "definitionOfDone": "Criterios de aceptación probados, incluida la prueba de anulación y entrega simultáneas.\nMensajes de error idénticos a los del contrato.\nTextos revisados en español de España.",
+      "estimate": {
+        "size": "M",
+        "hours": 4
+      },
+      "storyPoints": 3,
+      "blockedBy": [
+        "HU-SOL-02",
+        "HU-PRE-02"
+      ],
+      "blockedByReasons": {
+        "HU-SOL-02": "Solo se anula una reserva hecha al pedir un equipo.",
+        "HU-PRE-02": "La anulación compite con la entrega y se rechaza después de ella."
+      }
     }
   ],
   "tasks": [
