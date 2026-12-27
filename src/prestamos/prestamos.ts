@@ -49,6 +49,7 @@ export const NO_DISPONIBLE = "El equipo no está disponible";
 export const NO_RESERVADO = "El equipo no está reservado";
 export const FALTAN_PERSONA_O_FECHA = "Faltan la persona o la fecha de devolución";
 export const NO_PRESTADO = "El equipo no está prestado";
+export const SOLO_QUIEN_RESERVO = "Solo puede anular la reserva quien la hizo";
 
 /** Un error de una operación del contexto, con el código y el mensaje que responde la API. */
 export class ErrorDePrestamos extends Error {
@@ -214,6 +215,26 @@ export async function entregarEquipo(almacen: Almacen, equipoId: string): Promis
       const prestamo = await tx.obtener<DocumentoPrestamo>(PRESTAMOS, guardado.prestamoId);
       if (prestamo) tx.guardar(PRESTAMOS, prestamo.id, { ...prestamo, estado: "prestado" });
     }
+    tx.guardar(ESTADOS, equipoId, estado);
+    return equipoConEstado(equipo.id, equipo.nombre, estado);
+  });
+}
+
+/**
+ * Una Anulación: el equipo reservado vuelve a disponible, sin persona ni fecha de devolución, y se borra su Préstamo para
+ * que la reserva anulada no salga en el Historial (ADR 0004). Solo la anula la persona que la hizo, comparando los correos
+ * sin distinguir mayúsculas; cualquier otra, también IT, recibe 403. El estado se lee y se escribe en una sola
+ * transacción, así que con una anulación y una entrega a la vez solo sale bien una y la otra recibe 409 (ADR 0002).
+ */
+export async function anularReserva(almacen: Almacen, equipoId: string, persona: string): Promise<Equipo> {
+  return almacen.transaccion(async (tx) => {
+    const equipo = await obtenerEquipo(tx, equipoId);
+    if (!equipo) throw new ErrorDePrestamos(404, NO_EXISTE);
+    const guardado = await tx.obtener<DocumentoEstadoEquipo>(ESTADOS, equipoId);
+    if (guardado?.estado !== "reservado") throw new ErrorDePrestamos(409, NO_RESERVADO);
+    if ((guardado.persona ?? "").trim().toLowerCase() !== persona.trim().toLowerCase()) throw new ErrorDePrestamos(403, SOLO_QUIEN_RESERVO);
+    if (guardado.prestamoId !== undefined) tx.borrar(PRESTAMOS, guardado.prestamoId);
+    const estado: DocumentoEstadoEquipo = { equipoId, estado: "disponible" };
     tx.guardar(ESTADOS, equipoId, estado);
     return equipoConEstado(equipo.id, equipo.nombre, estado);
   });

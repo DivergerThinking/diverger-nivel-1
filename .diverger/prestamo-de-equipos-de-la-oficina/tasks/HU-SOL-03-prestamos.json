@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-SOL-03-prestamos",
   "title": "Préstamos: anular mi reserva (HU-SOL-03)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-SOL-03",
   "context": "prestamos",
   "modules": [

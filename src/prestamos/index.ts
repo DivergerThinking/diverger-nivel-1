@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import "../../lib/auth.js";
 import type { OpcionesContexto } from "../../lib/datos.js";
 import {
+  anularReserva,
   devolverEquipo,
   entregarEquipo,
   ErrorDePrestamos,
@@ -54,6 +55,16 @@ export function crearRutas(reloj: Reloj): FastifyPluginAsync<OpcionesContexto> {
       try {
         const equipo = await pedirEquipo(almacen, request.params.id, request.persona.email, devolucion, reloj);
         return await reply.code(201).send(equipo);
+      } catch (error) {
+        if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
+        throw error;
+      }
+    });
+
+    app.post<{ Params: { id: string } }>("/api/equipos/:id/anulacion", async (request, reply) => {
+      if (!request.persona) return reply.code(401).send({ error: SIN_SESION });
+      try {
+        return await reply.send(await anularReserva(almacen, request.params.id, request.persona.email));
       } catch (error) {
         if (error instanceof ErrorDePrestamos) return reply.code(error.status).send({ error: error.message });
         throw error;
