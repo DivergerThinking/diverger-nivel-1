@@ -14,7 +14,7 @@ Guarda qué le pasa a cada **Equipo** con el tiempo: su **Estado del equipo**, a
 
 - Un equipo no está nunca reservado o prestado dos veces a la vez: ante dos solicitudes o préstamos en el mostrador simultáneos sobre el mismo equipo disponible, uno sale bien y el otro recibe 409 «El equipo no está disponible». (concurrencia, [ADR 0002](../../../docs/adr/0002-un-prestamo-activo-por-equipo.md))
 - Una **Solicitud** solo se hace sobre un equipo disponible y con una fecha de devolución que no es anterior a hoy; deja el equipo `reservado` a nombre del correo de la sesión.
-- Una **Anulación** solo se hace sobre un equipo `reservado`; en otro caso, 409 «El equipo no está reservado». Vuelve a `disponible` sin persona ni fecha, y la reserva anulada no aparece en el **Historial**.
+- Una **Anulación** solo se hace sobre un equipo `reservado`; en otro caso, 409 «El equipo no está reservado». Vuelve a `disponible` sin persona ni fecha, y la reserva anulada no aparece en el **Historial** ([ADR 0004](../../../docs/adr/0004-la-reserva-anulada-se-borra.md)).
 - Una reserva solo la anula la **Persona** que la hizo, comparando su correo con el de la sesión sin distinguir mayúsculas; cualquier otra, también una **Cuenta de IT**, recibe 403 «Solo puede anular la reserva quien la hizo».
 - Si la anulación y la entrega del mismo equipo llegan a la vez, una sale bien y la otra recibe 409 «El equipo no está reservado». (concurrencia, [ADR 0002](../../../docs/adr/0002-un-prestamo-activo-por-equipo.md))
 - Solo se entrega un equipo `reservado`; pasa a `prestado` con la misma persona y fecha.
@@ -39,3 +39,4 @@ Guarda qué le pasa a cada **Equipo** con el tiempo: su **Estado del equipo**, a
 
 - [ADR 0001](../../../docs/adr/0001-api-fijada-por-el-inventario.md): la API sigue la que fija el inventario de IT.
 - [ADR 0002](../../../docs/adr/0002-un-prestamo-activo-por-equipo.md): una transacción sobre el estado del equipo garantiza una sola reserva o préstamo.
+- [ADR 0004](../../../docs/adr/0004-la-reserva-anulada-se-borra.md): anular una reserva la borra, con una operación propia que amplía la API del inventario.

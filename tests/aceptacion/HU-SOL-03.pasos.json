@@ -1,0 +1,505 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-SOL-03",
+  "env": {
+    "CORREOS_IT": "it@empresa.com"
+  },
+  "users": {
+    "it": {
+      "email": "it@empresa.com",
+      "name": "IT",
+      "staging": true
+    },
+    "luis": {
+      "email": "luis.gomez@empresa.com",
+      "name": "Luis Gómez"
+    },
+    "ana": {
+      "email": "ana.perez@empresa.com",
+      "name": "Ana Pérez"
+    }
+  },
+  "criteria": [
+    {
+      "criterion": 1,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 200,
+          "check": [
+            {
+              "field": "estado",
+              "equals": "disponible"
+            },
+            {
+              "absent": "persona"
+            },
+            {
+              "absent": "devolucion"
+            }
+          ]
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "needs": [
+            "HU-SOL-01"
+          ],
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "disponible"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "7b1e7296a0018106"
+    },
+    {
+      "criterion": 2,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 200
+        },
+        {
+          "as": "ana",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201,
+          "check": [
+            {
+              "field": "estado",
+              "equals": "reservado"
+            },
+            {
+              "field": "persona",
+              "equals": "{{email_ana}}"
+            }
+          ]
+        },
+        {
+          "as": "ana",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "needs": [
+            "HU-SOL-01"
+          ],
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "reservado",
+                "persona": "{{email_ana}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "d3af2b52921ad002"
+    },
+    {
+      "criterion": 3,
+      "notExecutable": "Comprueba qué reservas ofrece anular la pantalla de equipos y cómo queda la lista en ella, y la API no lo dice",
+      "text": "d65f718c0f062ec0"
+    },
+    {
+      "criterion": 4,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02",
+        "HU-CON-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 200
+        },
+        {
+          "as": "it",
+          "request": "GET /api/equipos/{{equipo}}/historial",
+          "status": 200,
+          "check": [
+            {
+              "equals": []
+            }
+          ]
+        }
+      ],
+      "text": "04b3ad4d233573f5"
+    },
+    {
+      "criterion": 5,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "ana",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo puede anular la reserva quien la hizo"
+            }
+          ]
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "needs": [
+            "HU-SOL-01"
+          ],
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "reservado",
+                "persona": "{{email_ana}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "d46b7dcea8879b03"
+    },
+    {
+      "criterion": 6,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "ana",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 403,
+          "check": [
+            {
+              "field": "error",
+              "equals": "Solo puede anular la reserva quien la hizo"
+            }
+          ]
+        },
+        {
+          "as": "it",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "needs": [
+            "HU-SOL-01"
+          ],
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "reservado",
+                "persona": "{{email_ana}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "d1a6c9acbb18ac2e"
+    },
+    {
+      "criterion": 7,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02",
+        "HU-PRE-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{equipo}}/entrega",
+          "status": 200
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 409,
+          "check": [
+            {
+              "field": "error",
+              "equals": "El equipo no está reservado"
+            }
+          ]
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "needs": [
+            "HU-SOL-01"
+          ],
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "prestado",
+                "persona": "{{email_luis}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "2e8188755408cc08"
+    },
+    {
+      "criterion": 8,
+      "needs": [
+        "HU-PRE-01"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/anulacion",
+          "status": 409,
+          "check": [
+            {
+              "field": "error",
+              "equals": "El equipo no está reservado"
+            }
+          ]
+        }
+      ],
+      "text": "618c9e84adf72cbf"
+    },
+    {
+      "criterion": 9,
+      "needs": [
+        "HU-PRE-01",
+        "HU-SOL-02",
+        "HU-PRE-02"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "equipo": "id"
+          }
+        },
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/{{equipo}}/solicitud",
+          "body": {
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "together": [
+            {
+              "as": "luis",
+              "request": "POST /api/equipos/{{equipo}}/anulacion"
+            },
+            {
+              "as": "it",
+              "request": "POST /api/equipos/{{equipo}}/entrega"
+            }
+          ],
+          "answers": [
+            {
+              "status": 200,
+              "save": {
+                "final": "estado"
+              }
+            },
+            {
+              "status": 409,
+              "check": [
+                {
+                  "field": "error",
+                  "equals": "El equipo no está reservado"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as": "luis",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "needs": [
+            "HU-SOL-01"
+          ],
+          "check": [
+            {
+              "contains": {
+                "id": "{{equipo}}",
+                "estado": "{{final}}"
+              }
+            }
+          ]
+        }
+      ],
+      "text": "69adbaf67ad2308e"
+    },
+    {
+      "criterion": 10,
+      "steps": [
+        {
+          "as": "luis",
+          "request": "POST /api/equipos/no-existe/anulacion",
+          "status": 404,
+          "check": [
+            {
+              "field": "error",
+              "equals": "No existe el equipo"
+            }
+          ]
+        }
+      ],
+      "text": "96d8b6016eb9b19f"
+    }
+  ]
+}

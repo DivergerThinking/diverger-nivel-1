@@ -274,8 +274,8 @@
         "HU-ACC-01": "Saber quién es IT exige identificar antes al usuario."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-ACC-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -334,8 +334,8 @@
         "HU-ACC-01": "Ver los equipos exige haber iniciado sesión."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-ACC-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -418,8 +418,8 @@
         "HU-ACC-01": "Pedir exige una sesión iniciada, y el equipo queda a nombre del correo de esa sesión."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-SOL-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -480,8 +480,8 @@
         "HU-SOL-01": "El alta usa el modelo de equipo que se crea con la lista."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-ACC-02, HU-SOL-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -536,8 +536,8 @@
         "HU-ACC-02": "La entrega es una operación «Solo IT»."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-SOL-02, HU-ACC-02, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -638,8 +638,8 @@
         "HU-SOL-02": "El préstamo en el mostrador rechaza equipos reservados y compite con las solicitudes."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-PRE-01, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -692,8 +692,8 @@
         "HU-PRE-03": "Solo se devuelve un equipo prestado."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-PRE-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -771,8 +771,8 @@
         "HU-PRE-03": "Los vencidos son equipos prestados."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-PRE-03, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       },
       "notes": "[SUPUESTO] Los días de retraso se muestran como un número en una columna propia, «Días de retraso», y solo en la pantalla de préstamos vencidos: la petición no fija el formato (ver propuesta.md de C-002)."
     },
@@ -828,8 +828,8 @@
         "HU-SOL-02": "El historial lee el registro de préstamos que se crea al pedir un equipo."
       },
       "readiness": {
-        "state": "partial",
-        "pending": "DoR-08: depende de HU-PRE-04, sin resolver ni planificada en un sprint anterior · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     },
     {
@@ -837,7 +837,8 @@
       "epic": "EP-02",
       "kind": "story",
       "title": "Anular mi reserva",
-      "status": "draft",
+      "status": "published",
+      "sprint": "SP-01",
       "priority": "must",
       "role": "empleado",
       "goal": "anular mi reserva de un equipo mientras IT no me lo haya entregado",
@@ -919,6 +920,10 @@
       "blockedByReasons": {
         "HU-SOL-02": "Solo se anula una reserva hecha al pedir un equipo.",
         "HU-PRE-02": "La anulación compite con la entrega y se rechaza después de ella."
+      },
+      "readiness": {
+        "state": "not-ready",
+        "pending": "DoR-02: no cita ningún requisito · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     }
   ],
@@ -1191,7 +1196,7 @@
   "providers": {
     "github": {
       "key": "github:divergerthinking/diverger-nivel-1",
-      "applied": 170,
+      "applied": 337,
       "owner": "DivergerThinking",
       "repo": "diverger-nivel-1",
       "repositoryId": "R_kgDOVj7Qhg",
@@ -1375,6 +1380,20 @@
           "nodeId": "I_kwDOVj7Qhs8AAAABsvSYVw",
           "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1444",
           "assignee": null
+        },
+        "HU-SOL-03": {
+          "number": 1483,
+          "id": 7316013882,
+          "nodeId": "I_kwDOVj7Qhs8AAAABtBGDOg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1483",
+          "assignee": null
+        },
+        "HU-SOL-03-prestamos": {
+          "number": 1495,
+          "id": 7316097565,
+          "nodeId": "I_kwDOVj7Qhs8AAAABtBLKHQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1495",
+          "assignee": null
         }
       },
       "milestones": {
@@ -1385,7 +1404,7 @@
           "url": "https://github.com/DivergerThinking/diverger-nivel-1/milestone/1"
         }
       },
-      "updatedAt": "2026-12-26T20:24:26Z",
+      "updatedAt": "2026-12-27T19:45:21Z",
       "project": {
         "id": "PVT_kwDOCIeNGM4BxOUj",
         "number": 30,
