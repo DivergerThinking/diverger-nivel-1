@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "id": "C-003",
+  "title": "Equipos disponibles primero en la lista",
+  "status": "proposed",
+  "request": "Quiero cambiar la historia HU-SOL-01, la de ver los equipos y su estado, que ya está construida: la pantalla de equipos tiene que mostrar primero los equipos disponibles y después los demás. Ahora salen todos por nombre y quien busca un equipo libre tiene que recorrer la lista entera. Dentro de cada grupo se mantiene el orden que ya tienen. No es una historia nueva: es la misma lista, y sus criterios tienen que recogerlo. La API no cambia, porque la usa el inventario de IT, y lo que enseña la lista sigue igual.",
+  "stories": {
+    "added": [],
+    "modified": [
+      {
+        "id": "HU-SOL-01",
+        "changes": {
+          "goal": "ver los equipos con su estado, primero los disponibles",
+          "context": "Viene de RQ.001 (peticion.md): cualquier empleado ve los equipos y su estado; si está reservado o prestado, también quién lo tiene y la fecha de devolución. El cambio C-003 ordena la pantalla de equipos: primero los disponibles y después los demás, y dentro de cada grupo por nombre, como hasta ahora. Los ordena la pantalla; GET /api/equipos no cambia, porque la usa el inventario de IT.",
+          "acceptanceCriteria": [
+            {
+              "type": "positive",
+              "given": "el «Portátil 07» disponible y el «Proyector 02» prestado a «ana.perez@empresa.com» hasta el 20 de noviembre de 2099",
+              "when": "un empleado consulta los equipos",
+              "then": "ve el «Portátil 07» en estado «disponible» y el «Proyector 02» en estado «prestado» con la persona «ana.perez@empresa.com» y la devolución «2099-11-20»; cada equipo de la respuesta lleva `id`, `nombre` y `estado`"
+            },
+            {
+              "type": "positive",
+              "given": "el «Portátil 07» disponible",
+              "when": "un empleado consulta los equipos",
+              "then": "el «Portátil 07» no muestra persona ni fecha de devolución"
+            },
+            {
+              "type": "positive",
+              "given": "el «Portátil 08» reservado a «luis.gomez@empresa.com» hasta el 20 de noviembre de 2099",
+              "when": "un empleado consulta los equipos",
+              "then": "ve el «Portátil 08» en estado «reservado» con la persona «luis.gomez@empresa.com» y la devolución «2099-11-20»"
+            },
+            {
+              "type": "negative",
+              "given": "un empleado con un token de Google caducado",
+              "when": "consulta GET /api/equipos",
+              "then": "recibe 401 con {\"error\": \"Inicia sesión con Google.\"} y ningún equipo"
+            },
+            {
+              "type": "positive",
+              "given": "el «Monitor 03» prestado, el «Portátil 07» disponible, el «Portátil 08» reservado, el «Portátil 09» prestado y el «Proyector 02» disponible",
+              "when": "un empleado abre la pantalla de equipos",
+              "then": "ve, en este orden, el «Portátil 07», el «Proyector 02», el «Monitor 03», el «Portátil 08» y el «Portátil 09»"
+            },
+            {
+              "type": "positive",
+              "given": "el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Monitor 03» y el «Proyector 02» disponibles y el «Portátil 08» prestado",
+              "when": "pide el «Monitor 03» con la devolución «2099-11-20»",
+              "then": "ve, sin volver a cargar la pantalla y en este orden, el «Proyector 02» disponible, el «Monitor 03» reservado a su nombre y el «Portátil 08» prestado"
+            },
+            {
+              "type": "positive",
+              "given": "el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Monitor 03» prestado, el «Portátil 07» reservado a su nombre y el «Proyector 02» disponible",
+              "when": "anula su reserva del «Portátil 07»",
+              "then": "ve, sin volver a cargar la pantalla y en este orden, el «Portátil 07» y el «Proyector 02» disponibles y el «Monitor 03» prestado"
+            },
+            {
+              "type": "negative",
+              "given": "el «Monitor 03» prestado a «ana.perez@empresa.com» hasta el 20 de noviembre de 2099 y el «Portátil 07» disponible",
+              "when": "el inventario de IT consulta GET /api/equipos",
+              "then": "recibe 200 con el «Monitor 03» antes que el «Portátil 07», por nombre como hasta ahora y sin poner primero los disponibles"
+            }
+          ],
+          "notes": "[SUPUESTO] Los reservados y los prestados forman un solo grupo ordenado por nombre, el orden se mantiene al pedir un equipo o anular una reserva sin recargar, y solo cambia la pantalla de equipos: la petición no lo detalla (ver propuesta.md de C-003).",
+          "definitionOfDone": "Criterios de aceptación probados.\nOrden de la lista probado en la pantalla, también después de pedir un equipo y de anular una reserva.\nContrato y orden de la respuesta de la API sin cambios.\nTextos revisados en español de España."
+        }
+      }
+    ],
+    "removed": []
+  },
+  "newContexts": [],
+  "contracts": []
+}
