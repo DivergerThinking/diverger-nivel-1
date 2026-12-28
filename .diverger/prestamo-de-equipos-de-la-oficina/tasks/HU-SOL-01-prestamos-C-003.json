@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-SOL-01-prestamos-C-003",
   "title": "Préstamos: ver los equipos y su estado (HU-SOL-01, cambio C-003)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-SOL-01",
   "context": "prestamos",
   "change": "C-003",

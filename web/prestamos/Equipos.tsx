@@ -13,7 +13,8 @@ interface Equipo {
 /**
  * Equipos (spec/contextos/prestamos/pantallas.md, «prestamos-equipos»), para cualquier persona con la sesión iniciada:
  * al abrirla lee los equipos con GET /api/equipos y enseña su nombre y su estado y, si está reservado o prestado, su
- * persona y su devolución. La persona elige un equipo disponible, escribe la fecha de devolución y lo pide con
+ * persona y su devolución. Primero van los disponibles y después los demás, cada grupo por nombre, también después de
+ * pedir un equipo o anular una reserva; ese orden lo pone la pantalla, no la API. La persona elige un equipo disponible, escribe la fecha de devolución y lo pide con
  * POST /api/equipos/{id}/solicitud; el equipo queda reservado a su nombre en la lista. También elige una de sus reservas
  * (solo los equipos reservados a su correo, sin distinguir mayúsculas) y la anula con POST /api/equipos/{id}/anulacion;
  * el equipo queda disponible en la lista. Si la API falla, enseña su mensaje tal cual.
@@ -40,6 +41,8 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   }, [sesion]);
 
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible");
+  // La API da los equipos por nombre y cada grupo conserva ese orden: solo se ponen delante los disponibles.
+  const ordenados = [...disponibles, ...(equipos ?? []).filter((e) => e.estado !== "disponible")];
   // Sin elegir, o si el elegido ya no está disponible, se pide el primero disponible.
   const id = disponibles.some((e) => e.id === elegido) ? elegido : (disponibles[0]?.id ?? null);
 
@@ -109,7 +112,7 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
               { id: "persona", titulo: "Persona" },
               { id: "devolucion", titulo: "Devolución" },
             ]}
-            filas={equipos.map((e) => ({ id: e.id, nombre: e.nombre, estado: e.estado, persona: e.persona ?? "", devolucion: e.devolucion ?? "" }))}
+            filas={ordenados.map((e) => ({ id: e.id, nombre: e.nombre, estado: e.estado, persona: e.persona ?? "", devolucion: e.devolucion ?? "" }))}
             vacia="Todavía no hay equipos."
           />
           <Formulario etiqueta="Pedir un equipo" operacion="prestamos.pedirEquipo" alEnviar={pedir}>

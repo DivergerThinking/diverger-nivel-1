@@ -129,6 +129,18 @@ describe("GET /api/equipos con su estado (HU-SOL-01)", () => {
     expect(respuesta.statusCode).toBe(401);
     expect(respuesta.json()).toEqual({ error: "Inicia sesión con Google." });
   });
+
+  it("el inventario de IT recibe los equipos por nombre, sin poner primero los disponibles (criterio 8, cambio C-003)", async () => {
+    const portatil = await alta("Portátil 07");
+    const monitor = await alta("Monitor 03");
+    await guardarEstado({ equipoId: monitor, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" });
+    const respuesta = await consultar("token-it");
+    expect(respuesta.statusCode).toBe(200);
+    expect(respuesta.json()).toEqual([
+      { id: monitor, nombre: "Monitor 03", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+      { id: portatil, nombre: "Portátil 07", estado: "disponible" },
+    ]);
+  });
 });
 
 describe("listarEquiposConEstado", () => {
