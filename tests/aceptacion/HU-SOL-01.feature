@@ -3,7 +3,7 @@
 
 @HU-SOL-01
 Característica: Ver los equipos y su estado
-  Como empleado, quiero ver los equipos con su estado, para saber qué está libre sin preguntar a IT.
+  Como empleado, quiero ver los equipos con su estado, primero los disponibles, para saber qué está libre sin preguntar a IT.
 
   @HU-SOL-01-1 @positivo
   Escenario: HU-SOL-01 criterio 1 (positivo)
@@ -28,3 +28,27 @@ Característica: Ver los equipos y su estado
     Dado un empleado con un token de Google caducado
     Cuando consulta GET /api/equipos
     Entonces recibe 401 con {"error": "Inicia sesión con Google."} y ningún equipo
+
+  @HU-SOL-01-5 @positivo
+  Escenario: HU-SOL-01 criterio 5 (positivo)
+    Dado el «Monitor 03» prestado, el «Portátil 07» disponible, el «Portátil 08» reservado, el «Portátil 09» prestado y el «Proyector 02» disponible
+    Cuando un empleado abre la pantalla de equipos
+    Entonces ve, en este orden, el «Portátil 07», el «Proyector 02», el «Monitor 03», el «Portátil 08» y el «Portátil 09»
+
+  @HU-SOL-01-6 @positivo
+  Escenario: HU-SOL-01 criterio 6 (positivo)
+    Dado el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Monitor 03» y el «Proyector 02» disponibles y el «Portátil 08» prestado
+    Cuando pide el «Monitor 03» con la devolución «2099-11-20»
+    Entonces ve, sin volver a cargar la pantalla y en este orden, el «Proyector 02» disponible, el «Monitor 03» reservado a su nombre y el «Portátil 08» prestado
+
+  @HU-SOL-01-7 @positivo
+  Escenario: HU-SOL-01 criterio 7 (positivo)
+    Dado el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Monitor 03» prestado, el «Portátil 07» reservado a su nombre y el «Proyector 02» disponible
+    Cuando anula su reserva del «Portátil 07»
+    Entonces ve, sin volver a cargar la pantalla y en este orden, el «Portátil 07» y el «Proyector 02» disponibles y el «Monitor 03» prestado
+
+  @HU-SOL-01-8 @negativo
+  Escenario: HU-SOL-01 criterio 8 (negativo)
+    Dado el «Monitor 03» prestado a «ana.perez@empresa.com» hasta el 20 de noviembre de 2099 y el «Portátil 07» disponible
+    Cuando el inventario de IT consulta GET /api/equipos
+    Entonces recibe 200 con el «Monitor 03» antes que el «Portátil 07», por nombre como hasta ahora y sin poner primero los disponibles

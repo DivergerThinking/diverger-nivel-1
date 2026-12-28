@@ -2,13 +2,17 @@
   "schemaVersion": 1,
   "story": "HU-SOL-01",
   "env": {
-    "CORREOS_IT": "it@empresa.com"
+    "CORREOS_IT": "it@empresa.com,inventario@empresa.com"
   },
   "users": {
     "it": {
       "email": "it@empresa.com",
       "name": "IT",
       "staging": true
+    },
+    "inventario": {
+      "email": "inventario@empresa.com",
+      "name": "Inventario de IT"
     },
     "luis": {
       "email": "luis.gomez@empresa.com",
@@ -163,6 +167,81 @@
       "criterion": 4,
       "notExecutable": "Necesita un token de Google caducado",
       "text": "31a58bfb9b52fb31"
+    },
+    {
+      "criterion": 5,
+      "notExecutable": "El orden con los disponibles primero lo pone la pantalla de equipos; la API devuelve la lista por nombre",
+      "text": "59fe4129c4e52e50"
+    },
+    {
+      "criterion": 6,
+      "notExecutable": "El orden de la lista tras pedir un equipo, sin volver a cargar, solo se ve en la pantalla de equipos; la API no lo dice",
+      "text": "f5a07fe3bc29435c"
+    },
+    {
+      "criterion": 7,
+      "notExecutable": "El orden de la lista tras anular una reserva, sin volver a cargar, solo se ve en la pantalla de equipos; la API no lo dice",
+      "text": "a83b096fd92a091a"
+    },
+    {
+      "criterion": 8,
+      "needs": [
+        "HU-PRE-01",
+        "HU-PRE-03"
+      ],
+      "steps": [
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Portátil {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "libre": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos",
+          "body": {
+            "nombre": "Monitor {{aleatorio}}"
+          },
+          "status": 201,
+          "save": {
+            "prestado": "id"
+          }
+        },
+        {
+          "as": "it",
+          "request": "POST /api/equipos/{{prestado}}/prestamo",
+          "body": {
+            "persona": "{{email_ana}}",
+            "devolucion": "2099-11-20"
+          },
+          "status": 201
+        },
+        {
+          "as": "inventario",
+          "request": "GET /api/equipos",
+          "status": 200,
+          "check": [
+            {
+              "inOrder": [
+                {
+                  "id": "{{prestado}}",
+                  "estado": "prestado"
+                },
+                {
+                  "id": "{{libre}}",
+                  "estado": "disponible"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "text": "b51a5dd93bc89bd9"
     }
   ]
 }

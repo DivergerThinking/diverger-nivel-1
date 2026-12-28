@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "C-003",
   "title": "Equipos disponibles primero en la lista",
-  "status": "proposed",
+  "status": "applied",
   "request": "Quiero cambiar la historia HU-SOL-01, la de ver los equipos y su estado, que ya está construida: la pantalla de equipos tiene que mostrar primero los equipos disponibles y después los demás. Ahora salen todos por nombre y quien busca un equipo libre tiene que recorrer la lista entera. Dentro de cada grupo se mantiene el orden que ya tienen. No es una historia nueva: es la misma lista, y sus criterios tienen que recogerlo. La API no cambia, porque la usa el inventario de IT, y lo que enseña la lista sigue igual.",
   "stories": {
     "added": [],
@@ -70,5 +70,61 @@
     "removed": []
   },
   "newContexts": [],
-  "contracts": []
+  "contracts": [],
+  "appliedAt": "2026-12-28T08:14:30Z",
+  "report": {
+    "stories": {
+      "added": [],
+      "modified": [
+        "HU-SOL-01"
+      ],
+      "removed": []
+    },
+    "contexts": {
+      "added": []
+    },
+    "contracts": [],
+    "features": [
+      {
+        "story": "HU-SOL-01",
+        "path": "tests/aceptacion/HU-SOL-01.feature",
+        "action": "regenerated",
+        "scenarios": {
+          "added": [
+            "HU-SOL-01 criterio 5",
+            "HU-SOL-01 criterio 6",
+            "HU-SOL-01 criterio 7",
+            "HU-SOL-01 criterio 8"
+          ],
+          "changed": [],
+          "removed": [],
+          "unchanged": [
+            "HU-SOL-01 criterio 1",
+            "HU-SOL-01 criterio 2",
+            "HU-SOL-01 criterio 3",
+            "HU-SOL-01 criterio 4"
+          ]
+        }
+      }
+    ],
+    "tasksToReview": [
+      {
+        "task": "HU-SOL-01-prestamos",
+        "story": "HU-SOL-01",
+        "status": "done"
+      }
+    ],
+    "instructions": {
+      "file": "CLAUDE.md",
+      "contexts": [
+        "equipos",
+        "prestamos"
+      ],
+      "short": false,
+      "longerThanLimit": false,
+      "skipped": null,
+      "changed": false
+    },
+    "notApplied": "Los términos del glosario y los esquemas de eventos que trae la propuesta no se aplican: se pasan a spec/ con /diverger-architect:design"
+  }
 }
