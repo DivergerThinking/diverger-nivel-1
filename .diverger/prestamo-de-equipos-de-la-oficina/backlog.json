@@ -1221,7 +1221,7 @@
   "providers": {
     "github": {
       "key": "github:divergerthinking/diverger-nivel-1",
-      "applied": 337,
+      "applied": 355,
       "owner": "DivergerThinking",
       "repo": "diverger-nivel-1",
       "repositoryId": "R_kgDOVj7Qhg",
@@ -1419,6 +1419,13 @@
           "nodeId": "I_kwDOVj7Qhs8AAAABtBLKHQ",
           "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1495",
           "assignee": null
+        },
+        "HU-SOL-01-prestamos-C-003": {
+          "number": 1501,
+          "id": 7330055034,
+          "nodeId": "I_kwDOVj7Qhs8AAAABtOfDeg",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1501",
+          "assignee": null
         }
       },
       "milestones": {
@@ -1429,7 +1436,7 @@
           "url": "https://github.com/DivergerThinking/diverger-nivel-1/milestone/1"
         }
       },
-      "updatedAt": "2026-12-27T19:45:21Z",
+      "updatedAt": "2026-12-28T10:46:49Z",
       "project": {
         "id": "PVT_kwDOCIeNGM4BxOUj",
         "number": 30,
