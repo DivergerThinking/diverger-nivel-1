@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "C-004",
   "title": "Buscar un equipo por su nombre",
-  "status": "proposed",
+  "status": "applied",
   "request": "En la pantalla «Equipos», poder escribir una parte del nombre para que la lista muestre solo los equipos cuyo nombre la contiene, sin distinguir mayúsculas de minúsculas, y ver un aviso cuando ninguno coincida (issue #1508)",
   "stories": {
     "added": [
@@ -80,5 +80,33 @@
     "removed": []
   },
   "newContexts": [],
-  "contracts": []
+  "contracts": [],
+  "appliedAt": "2026-12-29T12:40:26Z",
+  "report": {
+    "stories": {
+      "added": [
+        "HU-SOL-04"
+      ],
+      "modified": [],
+      "removed": []
+    },
+    "contexts": {
+      "added": []
+    },
+    "contracts": [],
+    "features": [],
+    "tasksToReview": [],
+    "instructions": {
+      "file": "CLAUDE.md",
+      "contexts": [
+        "equipos",
+        "prestamos"
+      ],
+      "short": false,
+      "longerThanLimit": false,
+      "skipped": null,
+      "changed": false
+    },
+    "notApplied": "Los términos del glosario y los esquemas de eventos que trae la propuesta no se aplican: se pasan a spec/ con /diverger-architect:design"
+  }
 }
