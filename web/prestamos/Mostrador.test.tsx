@@ -197,6 +197,53 @@ describe("pantalla Mostrador de IT", () => {
     expect(within(tabla).getByText("Portátil 07")).toBeTruthy();
   });
 
+  /** Las filas de «Préstamos vencidos», en su orden, sin la cabecera. */
+  const filasVencidas = () =>
+    within(screen.getByRole("grid", { name: "Préstamos vencidos" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((fila) => fila.textContent);
+
+  it("al prestar con una fecha de devolución anterior a hoy lo añade a los préstamos vencidos, en su orden (HU-PRE-03, criterio 2)", async () => {
+    const prestado = { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2026-12-25" };
+    const reciente = { id: "eq-9", nombre: "Cámara 09", persona: "luis.gomez@empresa.com", devolucion: "2026-12-26" };
+    simular(() => respuesta(prestado, 201), [...VENCIDOS, reciente]);
+    // Las 23:30 UTC del 25 ya son el 26 en Madrid: el que vencía el 25 está vencido.
+    render(<Mostrador sesion={IT} ahora={() => new Date("2026-12-25T23:30:00Z")} />);
+    await screen.findByRole("grid", { name: "Préstamos vencidos" });
+    fireEvent.submit(await screen.findByRole("form", { name: "Prestar un equipo" }));
+    await screen.findByRole("status");
+    await waitFor(() => {
+      expect(filasVencidas()).toEqual([
+        "Portátil 07luis.gomez@empresa.com2020-11-20",
+        "Proyector 02ana.perez@empresa.com2026-12-25",
+        "Cámara 09luis.gomez@empresa.com2026-12-26",
+      ]);
+    });
+  });
+
+  it("al entregar una reserva cuya fecha de devolución ya ha pasado la añade a los préstamos vencidos", async () => {
+    const prestado = { id: "eq-7", nombre: "Portátil 07", estado: "prestado", persona: "luis.gomez@empresa.com", devolucion: "2026-12-25" };
+    simular(() => respuesta(prestado), []);
+    render(<Mostrador sesion={IT} ahora={() => new Date("2026-12-26T10:00:00Z")} />);
+    await screen.findByText("No hay préstamos vencidos.");
+    fireEvent.submit(await screen.findByRole("form", { name: "Entregar un equipo" }));
+    await screen.findByRole("status");
+    await waitFor(() => {
+      expect(filasVencidas()).toEqual(["Portátil 07luis.gomez@empresa.com2026-12-25"]);
+    });
+  });
+
+  it("al prestar con la fecha de devolución de hoy no lo añade a los préstamos vencidos", async () => {
+    const prestado = { id: "eq-2", nombre: "Proyector 02", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2026-12-26" };
+    simular(() => respuesta(prestado, 201));
+    render(<Mostrador sesion={IT} ahora={() => new Date("2026-12-26T10:00:00Z")} />);
+    await screen.findByRole("grid", { name: "Préstamos vencidos" });
+    fireEvent.submit(await screen.findByRole("form", { name: "Prestar un equipo" }));
+    await screen.findByRole("status");
+    expect(filasVencidas()).toEqual(["Portátil 07luis.gomez@empresa.com2020-11-20"]);
+  });
+
   it.each<[number, string]>([
     [409, "El equipo no está prestado"],
     [404, "No existe el equipo"],
