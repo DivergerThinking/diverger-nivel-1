@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "HU-SOL-04-prestamos",
+  "title": "Préstamos: buscar un equipo por su nombre (HU-SOL-04)",
+  "status": "pending",
+  "story": "HU-SOL-04",
+  "context": "prestamos",
+  "modules": ["src/prestamos", "web/prestamos"],
+  "screens": [{ "id": "prestamos-equipos", "operations": ["prestamos.listarEquipos"] }],
+  "contracts": ["spec/contextos/prestamos/api.openapi.json"],
+  "dependsOn": ["HU-SOL-02-prestamos", "HU-SOL-01-prestamos", "HU-SOL-01-prestamos-C-003", "HU-PRE-01-equipos"]
+}

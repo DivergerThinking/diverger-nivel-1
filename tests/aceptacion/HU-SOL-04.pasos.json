@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-SOL-04",
+  "users": {},
+  "criteria": [
+    {
+      "criterion": 1,
+      "notExecutable": "La búsqueda y el orden de la lista los hace la pantalla con los equipos ya recibidos; la API no filtra por nombre",
+      "text": "dbf91cf978665972"
+    },
+    {
+      "criterion": 2,
+      "notExecutable": "Que la búsqueda no distinga mayúsculas solo se ve en la pantalla; la API no filtra por nombre",
+      "text": "679629a47cdf9da3"
+    },
+    {
+      "criterion": 3,
+      "notExecutable": "Borrar lo escrito en el campo y volver a ver la lista completa solo ocurre en la pantalla",
+      "text": "6031095c1dfdc822"
+    },
+    {
+      "criterion": 4,
+      "notExecutable": "Que la lista siga filtrada después de pedir el equipo, sin volver a cargar, solo se ve en la pantalla",
+      "text": "2f7e7ed184164d61"
+    },
+    {
+      "criterion": 5,
+      "notExecutable": "El aviso «Ningún equipo coincide con la búsqueda.» lo muestra la pantalla, no la API",
+      "text": "7c9a8d5ad337c1a3"
+    },
+    {
+      "criterion": 6,
+      "notExecutable": "El aviso «Todavía no hay equipos.» lo muestra la pantalla, no la API",
+      "text": "959cfc6b06e5906e"
+    }
+  ]
+}

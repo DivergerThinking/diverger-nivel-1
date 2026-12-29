@@ -4,10 +4,10 @@
 
 - **Id:** `prestamos-equipos`
 - **Quién la ve:** cualquier persona con la sesión iniciada.
-- **Historias:** HU-ACC-01, HU-SOL-01, HU-SOL-02, HU-SOL-03
-- **Operaciones:** `prestamos.listarEquipos` (`GET /api/equipos`): HU-ACC-01, HU-SOL-01, HU-SOL-02, HU-SOL-03; `prestamos.pedirEquipo` (`POST /api/equipos/{id}/solicitud`): HU-SOL-02; `prestamos.anularReserva` (`POST /api/equipos/{id}/anulacion`): HU-SOL-03
+- **Historias:** HU-ACC-01, HU-SOL-01, HU-SOL-02, HU-SOL-03, HU-SOL-04
+- **Operaciones:** `prestamos.listarEquipos` (`GET /api/equipos`): HU-ACC-01, HU-SOL-01, HU-SOL-02, HU-SOL-03, HU-SOL-04; `prestamos.pedirEquipo` (`POST /api/equipos/{id}/solicitud`): HU-SOL-02; `prestamos.anularReserva` (`POST /api/equipos/{id}/anulacion`): HU-SOL-03
 - **Qué enseña:** la lista de equipos, primero los disponibles y después los demás, cada grupo por nombre, con su `nombre` y su `estado`; si está reservado o prestado, también su `persona` y su `devolucion`. El orden lo pone la pantalla.
-- **Qué hace la persona:** en un equipo disponible, escribe la fecha de devolución y lo pide; si falla, ve el mensaje de la API («Falta la fecha de devolución», «La fecha de devolución no es válida», «La fecha de devolución ya ha pasado», «El equipo no está disponible» o «No existe el equipo»). También elige una de sus reservas y la anula: solo se le ofrecen los equipos reservados cuya `persona` es el correo de su sesión, sin distinguir mayúsculas, y al anularla ve el equipo `disponible` en la lista; si falla, ve el mensaje de la API («Solo puede anular la reserva quien la hizo», «El equipo no está reservado» o «No existe el equipo»).
+- **Qué hace la persona:** escribe una parte del nombre en «Buscar por nombre» y la lista se queda solo con los equipos que la contienen, en el mismo orden y sin distinguir mayúsculas; si no hay ninguno, ve «Ningún equipo coincide con la búsqueda.», y si todavía no hay equipos dados de alta, «Todavía no hay equipos.». Al borrar lo escrito vuelve a ver todos, y la búsqueda se mantiene después de pedir un equipo o anular una reserva. Filtra la pantalla, no la API. En un equipo disponible, escribe la fecha de devolución y lo pide; si falla, ve el mensaje de la API («Falta la fecha de devolución», «La fecha de devolución no es válida», «La fecha de devolución ya ha pasado», «El equipo no está disponible» o «No existe el equipo»). También elige una de sus reservas y la anula: solo se le ofrecen los equipos reservados cuya `persona` es el correo de su sesión, sin distinguir mayúsculas, y al anularla ve el equipo `disponible` en la lista; si falla, ve el mensaje de la API («Solo puede anular la reserva quien la hizo», «El equipo no está reservado» o «No existe el equipo»).
 
 ## Mostrador de IT
 

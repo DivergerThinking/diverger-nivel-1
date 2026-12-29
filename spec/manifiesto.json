@@ -37,6 +37,7 @@
         "HU-SOL-01",
         "HU-SOL-02",
         "HU-SOL-03",
+        "HU-SOL-04",
         "HU-PRE-02",
         "HU-PRE-03",
         "HU-PRE-04",
@@ -68,19 +69,19 @@
       ]
     }
   ],
-  "checks": {
-    "constitution": {
-      "result": "pass",
-      "at": "2026-12-27",
-      "notes": []
-    }
-  },
   "approved": {
-    "at": "2026-12-27T19:41:39Z",
+    "at": "2026-12-29T12:49:18Z",
     "contracts": {
       "spec/contextos/equipos/api.openapi.json": "1.0.0",
       "spec/contextos/prestamos/api.openapi.json": "1.1.0"
     },
     "lastAdr": 4
+  },
+  "checks": {
+    "constitution": {
+      "result": "pass",
+      "at": "2026-12-29",
+      "notes": []
+    }
   }
 }
