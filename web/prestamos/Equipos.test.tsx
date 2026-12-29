@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App.js";
 import type { Sesion } from "../pantallas.js";
 import type { BotonDeGoogle } from "../sesion.js";
@@ -195,6 +195,90 @@ describe("pantalla Equipos", () => {
       fireEvent.submit(formulario);
       expect((await screen.findByRole("alert")).textContent).toBe(mensaje);
       expect(screen.queryByRole("status")).toBeNull();
+    });
+  });
+
+  describe("los disponibles primero (HU-SOL-01, cambio C-003)", () => {
+    const ANA = { persona: "ana.perez@empresa.com", devolucion: "2099-11-20" };
+    const LUIS = { persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" };
+
+    /** La API simulada: los equipos por nombre con GET /api/equipos y el equipo cambiado con cualquier otra ruta. */
+    function simularLista(equipos: unknown[], cambiado: unknown = {}) {
+      const fetch = vi.fn((ruta: string) => Promise.resolve(respuesta(ruta === "/api/equipos" ? equipos : cambiado)));
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    }
+
+    /** El nombre, el estado y la persona de cada fila de la tabla, en el orden en que se ven. */
+    function filas() {
+      return within(screen.getByRole("grid", { name: "Equipos" }))
+        .getAllByRole("rowheader")
+        .map((nombre) => {
+          const celdas = within(nombre.closest<HTMLElement>('[role="row"]') ?? nombre).getAllByRole("gridcell");
+          return [nombre.textContent, celdas[0]?.textContent, celdas[1]?.textContent];
+        });
+    }
+
+    it("al abrirla enseña los disponibles y después los reservados y prestados, cada grupo por nombre (criterio 5)", async () => {
+      simularLista([
+        { id: "eq-3", nombre: "Monitor 03", estado: "prestado", ...ANA },
+        { id: "eq-7", nombre: "Portátil 07", estado: "disponible" },
+        { id: "eq-8", nombre: "Portátil 08", estado: "reservado", ...LUIS },
+        { id: "eq-9", nombre: "Portátil 09", estado: "prestado", ...ANA },
+        { id: "eq-2", nombre: "Proyector 02", estado: "disponible" },
+      ]);
+      render(<Equipos sesion={SESION} />);
+      await waitFor(() => {
+        expect(filas().map(([nombre]) => nombre)).toEqual(["Portátil 07", "Proyector 02", "Monitor 03", "Portátil 08", "Portátil 09"]);
+      });
+    });
+
+    it("al pedir el Monitor 03 pasa detrás de los disponibles, sin volver a leer la lista (criterio 6)", async () => {
+      const fetch = simularLista(
+        [
+          { id: "eq-3", nombre: "Monitor 03", estado: "disponible" },
+          { id: "eq-8", nombre: "Portátil 08", estado: "prestado", ...ANA },
+          { id: "eq-2", nombre: "Proyector 02", estado: "disponible" },
+        ],
+        { id: "eq-3", nombre: "Monitor 03", estado: "reservado", ...LUIS },
+      );
+      render(<Equipos sesion={SESION} />);
+      await waitFor(() => {
+        expect(filas().map(([nombre]) => nombre)).toEqual(["Monitor 03", "Proyector 02", "Portátil 08"]);
+      });
+      pedir("2099-11-20");
+      await waitFor(() => {
+        expect(filas()).toEqual([
+          ["Proyector 02", "disponible", ""],
+          ["Monitor 03", "reservado", "luis.gomez@empresa.com"],
+          ["Portátil 08", "prestado", "ana.perez@empresa.com"],
+        ]);
+      });
+      expect(fetch.mock.calls.map(([ruta]) => ruta)).toEqual(["/api/equipos", "/api/equipos/eq-3/solicitud"]);
+    });
+
+    it("al anular la reserva del Portátil 07 vuelve con los disponibles, sin volver a leer la lista (criterio 7)", async () => {
+      const fetch = simularLista(
+        [
+          { id: "eq-3", nombre: "Monitor 03", estado: "prestado", ...ANA },
+          { id: "eq-7", nombre: "Portátil 07", estado: "reservado", ...LUIS },
+          { id: "eq-2", nombre: "Proyector 02", estado: "disponible" },
+        ],
+        { id: "eq-7", nombre: "Portátil 07", estado: "disponible" },
+      );
+      render(<Equipos sesion={SESION} />);
+      await waitFor(() => {
+        expect(filas().map(([nombre]) => nombre)).toEqual(["Proyector 02", "Monitor 03", "Portátil 07"]);
+      });
+      fireEvent.submit(screen.getByRole("form", { name: "Anular mi reserva" }));
+      await waitFor(() => {
+        expect(filas()).toEqual([
+          ["Portátil 07", "disponible", ""],
+          ["Proyector 02", "disponible", ""],
+          ["Monitor 03", "prestado", "ana.perez@empresa.com"],
+        ]);
+      });
+      expect(fetch.mock.calls.map(([ruta]) => ruta)).toEqual(["/api/equipos", "/api/equipos/eq-7/anulacion"]);
     });
   });
 
