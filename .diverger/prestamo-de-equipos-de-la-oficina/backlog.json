@@ -956,7 +956,7 @@
       "epic": "EP-02",
       "kind": "story",
       "title": "Buscar un equipo por su nombre",
-      "status": "draft",
+      "status": "approved",
       "priority": "should",
       "role": "empleado",
       "goal": "buscar un equipo en la lista escribiendo una parte de su nombre",
@@ -1015,6 +1015,10 @@
       ],
       "blockedByReasons": {
         "HU-SOL-01": "La búsqueda reduce la lista de equipos y conserva su orden."
+      },
+      "readiness": {
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     }
   ],

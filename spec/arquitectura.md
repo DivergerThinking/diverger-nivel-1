@@ -42,3 +42,5 @@ El golden path de la constitución: un servicio de Cloud Run con un módulo por 
 - [SUPUESTO] IT tampoco puede anular la reserva de otra persona; una cuenta de IT sí anula una reserva propia.
 - [SUPUESTO] Los mensajes de la anulación son «Solo puede anular la reserva quien la hizo» (403) y «El equipo no está reservado» (409, también si ya se ha entregado).
 - [SUPUESTO] Anular no pide motivo ni avisa a IT.
+- [SUPUESTO] La búsqueda por nombre filtra mientras se escribe, sin botón. Los espacios al principio y al final de lo escrito no cuentan y las tildes sí: «portatil» no encuentra el «Portátil 07».
+- [SUPUESTO] La búsqueda solo reduce la lista de la pantalla «Equipos»: los desplegables para pedir y anular siguen con todas sus opciones, y «Mostrador de IT» e «Historial de un equipo» no la tienen.
