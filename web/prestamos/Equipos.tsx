@@ -14,7 +14,9 @@ interface Equipo {
  * Equipos (spec/contextos/prestamos/pantallas.md, «prestamos-equipos»), para cualquier persona con la sesión iniciada:
  * al abrirla lee los equipos con GET /api/equipos y enseña su nombre y su estado y, si está reservado o prestado, su
  * persona y su devolución. Primero van los disponibles y después los demás, cada grupo por nombre, también después de
- * pedir un equipo o anular una reserva; ese orden lo pone la pantalla, no la API. La persona elige un equipo disponible, escribe la fecha de devolución y lo pide con
+ * pedir un equipo o anular una reserva; ese orden lo pone la pantalla, no la API. Al escribir en «Buscar por nombre», la
+ * lista se queda con los equipos cuyo nombre contiene lo escrito, sin distinguir mayúsculas ni contar los espacios de los
+ * extremos; filtra la pantalla, no la API, y no cambia lo que se puede pedir o anular. La persona elige un equipo disponible, escribe la fecha de devolución y lo pide con
  * POST /api/equipos/{id}/solicitud; el equipo queda reservado a su nombre en la lista. También elige una de sus reservas
  * (solo los equipos reservados a su correo, sin distinguir mayúsculas) y la anula con POST /api/equipos/{id}/anulacion;
  * el equipo queda disponible en la lista. Si la API falla, enseña su mensaje tal cual.
@@ -22,6 +24,7 @@ interface Equipo {
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState("");
   const [elegido, setElegido] = useState<string | null>(null);
   const [devolucion, setDevolucion] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -43,6 +46,8 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   const disponibles = (equipos ?? []).filter((e) => e.estado === "disponible");
   // La API da los equipos por nombre y cada grupo conserva ese orden: solo se ponen delante los disponibles.
   const ordenados = [...disponibles, ...(equipos ?? []).filter((e) => e.estado !== "disponible")];
+  const buscado = busqueda.trim().toLowerCase();
+  const encontrados = ordenados.filter((e) => e.nombre.toLowerCase().includes(buscado));
   // Sin elegir, o si el elegido ya no está disponible, se pide el primero disponible.
   const id = disponibles.some((e) => e.id === elegido) ? elegido : (disponibles[0]?.id ?? null);
 
@@ -103,6 +108,7 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
       {error && <Aviso tipo="error">{error}</Aviso>}
       {equipos && (
         <>
+          <Campo etiqueta="Buscar por nombre" valor={busqueda} alCambiar={setBusqueda} />
           <Tabla
             etiqueta="Equipos"
             operacion="prestamos.listarEquipos"
@@ -112,8 +118,8 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
               { id: "persona", titulo: "Persona" },
               { id: "devolucion", titulo: "Devolución" },
             ]}
-            filas={ordenados.map((e) => ({ id: e.id, nombre: e.nombre, estado: e.estado, persona: e.persona ?? "", devolucion: e.devolucion ?? "" }))}
-            vacia="Todavía no hay equipos."
+            filas={encontrados.map((e) => ({ id: e.id, nombre: e.nombre, estado: e.estado, persona: e.persona ?? "", devolucion: e.devolucion ?? "" }))}
+            vacia={equipos.length === 0 ? "Todavía no hay equipos." : "Ningún equipo coincide con la búsqueda."}
           />
           <Formulario etiqueta="Pedir un equipo" operacion="prestamos.pedirEquipo" alEnviar={pedir}>
             <Selector
