@@ -950,6 +950,72 @@
         "state": "not-ready",
         "pending": "DoR-02: no cita ningún requisito · supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
+    },
+    {
+      "id": "HU-SOL-04",
+      "epic": "EP-02",
+      "kind": "story",
+      "title": "Buscar un equipo por su nombre",
+      "status": "draft",
+      "priority": "should",
+      "role": "empleado",
+      "goal": "buscar un equipo en la lista escribiendo una parte de su nombre",
+      "benefit": "encontrar el que quiero sin recorrer toda la lista",
+      "requirements": [
+        "RQ.001"
+      ],
+      "context": "Viene del cambio C-004 (issue #1508) y amplía RQ.001: ya hay muchos equipos dados de alta y cuesta encontrar uno en la pantalla de equipos. La búsqueda la hace la pantalla con los equipos que ya ha recibido; GET /api/equipos no cambia, porque la usa el inventario de IT.",
+      "acceptanceCriteria": [
+        {
+          "type": "positive",
+          "given": "un empleado en la pantalla de equipos, con el «Monitor 03» prestado, el «Monitor 04» disponible y el «Portátil 07» disponible",
+          "when": "escribe «monitor» en el campo «Buscar por nombre»",
+          "then": "ve en la lista, en este orden, solo el «Monitor 04» y el «Monitor 03», cada uno con su estado"
+        },
+        {
+          "type": "positive",
+          "given": "un empleado en la pantalla de equipos, con el «Monitor 03» y el «Portátil 07» disponibles",
+          "when": "escribe «NITOR» en el campo «Buscar por nombre»",
+          "then": "ve en la lista solo el «Monitor 03»"
+        },
+        {
+          "type": "positive",
+          "given": "un empleado en la pantalla de equipos, con el «Monitor 03» y el «Portátil 07» disponibles y la lista reducida al «Monitor 03» porque ha escrito «monitor»",
+          "when": "borra lo que ha escrito en el campo «Buscar por nombre»",
+          "then": "vuelve a ver en la lista, en este orden, el «Monitor 03» y el «Portátil 07»"
+        },
+        {
+          "type": "positive",
+          "given": "el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Monitor 03» y el «Portátil 07» disponibles y «monitor» escrito en el campo «Buscar por nombre»",
+          "when": "pide el «Monitor 03» con la devolución «2099-11-20»",
+          "then": "ve en la lista, sin volver a cargar la pantalla, solo el «Monitor 03», reservado a su nombre"
+        },
+        {
+          "type": "negative",
+          "given": "un empleado en la pantalla de equipos, con el «Monitor 03» y el «Portátil 07» como únicos equipos",
+          "when": "escribe «proyector» en el campo «Buscar por nombre»",
+          "then": "no ve ningún equipo en la lista y lee «Ningún equipo coincide con la búsqueda.»"
+        },
+        {
+          "type": "negative",
+          "given": "un empleado en la pantalla de equipos y ningún equipo dado de alta",
+          "when": "escribe «monitor» en el campo «Buscar por nombre»",
+          "then": "lee «Todavía no hay equipos.» y no «Ningún equipo coincide con la búsqueda.»"
+        }
+      ],
+      "notes": "[SUPUESTO] Se filtra mientras se escribe, los espacios al principio y al final no cuentan, las tildes sí, y la búsqueda solo afecta a la lista de la pantalla de equipos: la petición no lo detalla (ver propuesta.md de C-004).",
+      "definitionOfDone": "Criterios de aceptación probados en la pantalla.\nContrato de la API sin cambios.\nTextos revisados en español de España.",
+      "estimate": {
+        "size": "S",
+        "hours": 2
+      },
+      "storyPoints": 2,
+      "blockedBy": [
+        "HU-SOL-01"
+      ],
+      "blockedByReasons": {
+        "HU-SOL-01": "La búsqueda reduce la lista de equipos y conserva su orden."
+      }
     }
   ],
   "tasks": [
