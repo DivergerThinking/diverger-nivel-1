@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "id": "C-005",
+  "title": "Ver mis equipos y cuándo los devuelvo",
+  "status": "proposed",
+  "request": "Que un empleado pueda ver una lista solo con los equipos que tiene reservados o prestados a su nombre, con su fecha de devolución, ordenada de la devolución más próxima a la más lejana, y un aviso cuando no tenga ninguno (issue #1514)",
+  "stories": {
+    "added": [
+      {
+        "id": "HU-SOL-05",
+        "epic": "EP-02",
+        "kind": "story",
+        "title": "Ver mis equipos y cuándo los devuelvo",
+        "status": "draft",
+        "priority": "should",
+        "contexts": [
+          "prestamos"
+        ],
+        "role": "empleado",
+        "goal": "ver una lista solo con los equipos que tengo reservados o prestados a mi nombre, con su fecha de devolución",
+        "benefit": "saber qué tengo y qué debo devolver antes sin buscar mi correo entre todos los equipos",
+        "requirements": [
+          "RQ.001"
+        ],
+        "context": "Viene del cambio C-005 (issue #1514) y amplía RQ.001: hoy, para saber qué tiene, un empleado busca su correo en la columna «Persona» de la pantalla de equipos. La lista «Mis equipos» la prepara la pantalla con los equipos que ya ha recibido; GET /api/equipos no cambia, porque la usa el inventario de IT.",
+        "acceptanceCriteria": [
+          {
+            "type": "positive",
+            "given": "el empleado «luis.gomez@empresa.com», con el «Monitor 03» prestado a su nombre hasta el 20 de noviembre de 2099 y el «Portátil 08» reservado a su nombre hasta el 10 de noviembre de 2099, el «Portátil 09» prestado a «ana.perez@empresa.com» y el «Proyector 02» disponible",
+            "when": "abre la pantalla de equipos",
+            "then": "ve en «Mis equipos», en este orden, solo el «Portátil 08» en estado «reservado» con la devolución «2099-11-10» y el «Monitor 03» en estado «prestado» con la devolución «2099-11-20»"
+          },
+          {
+            "type": "positive",
+            "given": "el empleado «luis.gomez@empresa.com» y el «Monitor 03» prestado en el mostrador a «Luis.Gomez@empresa.com» hasta el 20 de noviembre de 2099",
+            "when": "abre la pantalla de equipos",
+            "then": "ve en «Mis equipos» el «Monitor 03» con la devolución «2099-11-20»"
+          },
+          {
+            "type": "positive",
+            "given": "el empleado «luis.gomez@empresa.com», con el «Portátil 07» y el «Monitor 03» prestados a su nombre hasta el 20 de noviembre de 2099",
+            "when": "abre la pantalla de equipos",
+            "then": "ve en «Mis equipos», en este orden, el «Monitor 03» y el «Portátil 07»"
+          },
+          {
+            "type": "positive",
+            "given": "el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Monitor 03» prestado a su nombre hasta el 20 de noviembre de 2099 y el «Portátil 07» disponible",
+            "when": "pide el «Portátil 07» con la devolución «2099-11-10»",
+            "then": "ve en «Mis equipos», sin volver a cargar la pantalla y en este orden, el «Portátil 07» en estado «reservado» y el «Monitor 03» en estado «prestado»"
+          },
+          {
+            "type": "positive",
+            "given": "el empleado «luis.gomez@empresa.com» en la pantalla de equipos, con el «Portátil 07» reservado a su nombre como único equipo suyo",
+            "when": "anula su reserva del «Portátil 07»",
+            "then": "ve en «Mis equipos», sin volver a cargar la pantalla, ningún equipo y el texto «No tienes ningún equipo reservado ni prestado.»"
+          },
+          {
+            "type": "negative",
+            "given": "el empleado «luis.gomez@empresa.com» sin ningún equipo a su nombre y el «Portátil 09» prestado a «ana.perez@empresa.com»",
+            "when": "abre la pantalla de equipos",
+            "then": "no ve ningún equipo en «Mis equipos», lee «No tienes ningún equipo reservado ni prestado.» y sigue viendo el «Portátil 09» en la lista de todos los equipos"
+          }
+        ],
+        "notes": "[SUPUESTO] «Mis equipos» es una lista propia dentro de la pantalla de equipos, encima de la lista completa, y con la misma fecha se ordena por nombre: la petición no lo detalla (ver propuesta.md de C-005).",
+        "definitionOfDone": "Criterios de aceptación probados en la pantalla.\nContrato de la API sin cambios.\nTextos revisados en español de España.",
+        "estimate": {
+          "size": "S",
+          "hours": 2
+        },
+        "storyPoints": 2,
+        "blockedBy": [
+          "HU-SOL-01",
+          "HU-SOL-02",
+          "HU-SOL-03"
+        ],
+        "blockedByReasons": {
+          "HU-SOL-01": "«Mis equipos» sale de la lista de equipos que ya recibe la pantalla.",
+          "HU-SOL-02": "Al pedir un equipo, tiene que aparecer en «Mis equipos».",
+          "HU-SOL-03": "Al anular una reserva, tiene que desaparecer de «Mis equipos»."
+        }
+      }
+    ],
+    "modified": [],
+    "removed": []
+  },
+  "newContexts": [],
+  "contracts": []
+}
