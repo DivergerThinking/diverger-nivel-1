@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "C-005",
   "title": "Ver mis equipos y cuándo los devuelvo",
-  "status": "proposed",
+  "status": "applied",
   "request": "Que un empleado pueda ver una lista solo con los equipos que tiene reservados o prestados a su nombre, con su fecha de devolución, ordenada de la devolución más próxima a la más lejana, y un aviso cuando no tenga ninguno (issue #1514)",
   "stories": {
     "added": [
@@ -84,5 +84,33 @@
     "removed": []
   },
   "newContexts": [],
-  "contracts": []
+  "contracts": [],
+  "appliedAt": "2026-12-29T18:10:14Z",
+  "report": {
+    "stories": {
+      "added": [
+        "HU-SOL-05"
+      ],
+      "modified": [],
+      "removed": []
+    },
+    "contexts": {
+      "added": []
+    },
+    "contracts": [],
+    "features": [],
+    "tasksToReview": [],
+    "instructions": {
+      "file": "CLAUDE.md",
+      "contexts": [
+        "equipos",
+        "prestamos"
+      ],
+      "short": false,
+      "longerThanLimit": false,
+      "skipped": null,
+      "changed": false
+    },
+    "notApplied": "Los términos del glosario y los esquemas de eventos que trae la propuesta no se aplican: se pasan a spec/ con /diverger-architect:design"
+  }
 }
