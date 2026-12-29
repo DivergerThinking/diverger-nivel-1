@@ -179,6 +179,24 @@ describe("pantalla Mostrador de IT", () => {
     expect(fetch).toHaveBeenCalledWith("/api/equipos/eq-3/devolucion", { method: "POST", headers: { authorization: "Bearer token-de-it" } });
   });
 
+  it("al apuntar la devolución de un equipo vencido lo quita de los préstamos vencidos y deja los demás", async () => {
+    const vencido = { id: "eq-3", nombre: "Monitor 03", persona: "ana.perez@empresa.com", devolucion: "2020-11-25" };
+    simular(() => respuesta({ id: "eq-3", nombre: "Monitor 03", estado: "disponible" }), [...VENCIDOS, vencido]);
+    render(<Mostrador sesion={IT} />);
+    const tabla = await screen.findByRole("grid", { name: "Préstamos vencidos" });
+    expect(await within(tabla).findByText("Monitor 03")).toBeTruthy();
+    const formulario = await screen.findByRole("form", { name: "Apuntar una devolución" });
+    await waitFor(() => {
+      expect(formulario.querySelector<HTMLSelectElement>('select[name="id"]')?.value).toBe("eq-3");
+    });
+    fireEvent.submit(formulario);
+    expect((await screen.findByRole("status")).textContent).toBe("Monitor 03 vuelve a estar disponible.");
+    await waitFor(() => {
+      expect(within(tabla).queryByText("Monitor 03")).toBeNull();
+    });
+    expect(within(tabla).getByText("Portátil 07")).toBeTruthy();
+  });
+
   it.each<[number, string]>([
     [409, "El equipo no está prestado"],
     [404, "No existe el equipo"],

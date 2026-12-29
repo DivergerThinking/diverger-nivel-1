@@ -74,6 +74,8 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       .then((equipo) => {
         setDevuelto(equipo);
         setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+        // Un préstamo vencido es un equipo prestado: el devuelto ya no lo es.
+        setVencidos((actuales) => actuales?.filter((v) => v.id !== equipo.id) ?? null);
       })
       .catch((motivo: unknown) => {
         setErrorDevolucion(motivo instanceof Error ? motivo.message : String(motivo));
