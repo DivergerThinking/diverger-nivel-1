@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Sesion } from "../pantallas.js";
 import { Aviso, Boton, Campo, Formulario, Selector, Tabla } from "../kit/index.js";
+import { diaEnMadrid } from "./retraso.js";
 
 interface Vencido {
   id: string;
@@ -17,6 +18,8 @@ interface Equipo {
   devolucion?: string;
 }
 
+const RELOJ = () => new Date();
+
 /**
  * Mostrador de IT (spec/contextos/prestamos/pantallas.md, «prestamos-mostrador»), solo para IT: al abrirla lee los
  * préstamos vencidos con GET /api/prestamos/vencidos, que responde 403 «Solo IT puede hacer esto.» a quien no es de IT,
@@ -24,9 +27,9 @@ interface Equipo {
  * entrega con POST /api/equipos/{id}/entrega; el equipo queda prestado en la lista. También elige uno disponible,
  * escribe la persona y la fecha de devolución y lo presta en el mostrador con POST /api/equipos/{id}/prestamo. Y elige
  * uno prestado y apunta su devolución con POST /api/equipos/{id}/devolucion; queda disponible en la lista. Si la API
- * falla, enseña su mensaje tal cual.
+ * falla, enseña su mensaje tal cual. `ahora` es el reloj: los tests lo fijan.
  */
-export function Mostrador({ sesion }: { sesion: Sesion }) {
+export function Mostrador({ sesion, ahora = RELOJ }: { sesion: Sesion; ahora?: () => Date }) {
   const [vencidos, setVencidos] = useState<Vencido[] | null>(null);
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +68,18 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
   // Y para devolver: sin elegir, o si el elegido ya no está prestado, se devuelve el primero prestado.
   const idPrestado = prestados.some((e) => e.id === elegidoParaDevolver) ? elegidoParaDevolver : (prestados[0]?.id ?? null);
 
+  /** Si el equipo que se acaba de prestar ya ha vencido, lo pone en los vencidos con el orden de la API. */
+  const anotarSiVencido = ({ id, nombre, persona, devolucion }: Equipo) => {
+    if (persona === undefined || devolucion === undefined || devolucion >= diaEnMadrid(ahora())) return;
+    setVencidos(
+      (actuales) =>
+        actuales &&
+        [...actuales.filter((v) => v.id !== id), { id, nombre, persona, devolucion }].sort(
+          (a, b) => a.devolucion.localeCompare(b.devolucion) || a.nombre.localeCompare(b.nombre, "es"),
+        ),
+    );
+  };
+
   const devolver = () => {
     if (!idPrestado) return;
     setDevolviendo(true);
@@ -94,6 +109,7 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       .then((equipo) => {
         setPrestado(equipo);
         setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+        anotarSiVencido(equipo);
         setPersona("");
         setDevolucion("");
       })
@@ -114,6 +130,7 @@ export function Mostrador({ sesion }: { sesion: Sesion }) {
       .then((equipo) => {
         setEntregado(equipo);
         setEquipos((actuales) => (actuales ?? []).map((e) => (e.id === equipo.id ? equipo : e)));
+        anotarSiVencido(equipo);
       })
       .catch((motivo: unknown) => {
         setErrorEntrega(motivo instanceof Error ? motivo.message : String(motivo));
