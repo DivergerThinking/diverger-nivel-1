@@ -282,6 +282,102 @@ describe("pantalla Equipos", () => {
     });
   });
 
+  describe("buscar por nombre (HU-SOL-04)", () => {
+    const MONITOR_03 = { id: "eq-3", nombre: "Monitor 03", estado: "disponible" };
+    const PORTATIL_07 = { id: "eq-7", nombre: "Portátil 07", estado: "disponible" };
+    const DE_LUIS = { estado: "reservado", persona: "luis.gomez@empresa.com", devolucion: "2099-11-20" };
+
+    /** Abre la pantalla con esos equipos; cualquier otra ruta de la API responde el equipo cambiado. */
+    async function abrir(equipos: unknown[],cambiado: unknown = {}) {
+      const fetch = vi.fn((ruta: string) => Promise.resolve(respuesta(ruta === "/api/equipos" ? equipos : cambiado)));
+      vi.stubGlobal("fetch", fetch);
+      render(<Equipos sesion={SESION} />);
+      await screen.findByLabelText("Buscar por nombre");
+      return fetch;
+    }
+
+    function buscar(texto: string) {
+      fireEvent.change(screen.getByLabelText("Buscar por nombre"), { target: { value: texto } });
+    }
+
+    /** Espera a que la lista tenga justo esos equipos, con su estado y en ese orden. */
+    async function esperarLista(esperada: [string, string][]) {
+      await waitFor(() => {
+        const filas = within(screen.getByRole("grid", { name: "Equipos" }))
+          .getAllByRole("rowheader")
+          .map((nombre) => {
+            const fila = nombre.closest<HTMLElement>('[role="row"]') ?? nombre;
+            return [nombre.textContent, within(fila).getAllByRole("gridcell")[0]?.textContent];
+          });
+        expect(filas).toEqual(esperada);
+      });
+    }
+
+    it("«monitor» deja solo los monitores, el disponible primero y cada uno con su estado (criterio 1)", async () => {
+      await abrir([
+        { ...MONITOR_03, estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-20" },
+        { id: "eq-4", nombre: "Monitor 04", estado: "disponible" },
+        PORTATIL_07,
+      ]);
+      buscar("monitor");
+      await esperarLista([
+        ["Monitor 04", "disponible"],
+        ["Monitor 03", "prestado"],
+      ]);
+    });
+
+    it.each(["NITOR", "  monitor  "])("«%s» encuentra el Monitor 03: ni las mayúsculas ni los espacios de los extremos cuentan (criterio 2)", async (texto) => {
+      await abrir([MONITOR_03, PORTATIL_07]);
+      buscar(texto);
+      await esperarLista([["Monitor 03", "disponible"]]);
+    });
+
+    it("al borrar lo escrito vuelven todos en su orden, sin volver a leer la lista (criterio 3)", async () => {
+      const fetch = await abrir([MONITOR_03, PORTATIL_07]);
+      buscar("monitor");
+      await esperarLista([["Monitor 03", "disponible"]]);
+      buscar("");
+      await esperarLista([
+        ["Monitor 03", "disponible"],
+        ["Portátil 07", "disponible"],
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("al pedir el Monitor 03 la lista sigue filtrada y lo enseña reservado a su nombre, sin volver a leerla (criterio 4)", async () => {
+      const fetch = await abrir([MONITOR_03, PORTATIL_07], { ...MONITOR_03, ...DE_LUIS });
+      buscar("monitor");
+      await esperarLista([["Monitor 03", "disponible"]]);
+      pedir("2099-11-20");
+      await esperarLista([["Monitor 03", "reservado"]]);
+      expect(await within(screen.getByRole("grid", { name: "Equipos" })).findByText("luis.gomez@empresa.com")).toBeTruthy();
+      expect(fetch.mock.calls.map(([ruta]) => ruta)).toEqual(["/api/equipos", "/api/equipos/eq-3/solicitud"]);
+    });
+
+    it("al anular una reserva la lista sigue filtrada", async () => {
+      await abrir([{ ...MONITOR_03, ...DE_LUIS }, PORTATIL_07], MONITOR_03);
+      buscar("monitor");
+      await esperarLista([["Monitor 03", "reservado"]]);
+      fireEvent.submit(screen.getByRole("form", { name: "Anular mi reserva" }));
+      await esperarLista([["Monitor 03", "disponible"]]);
+    });
+
+    it.each(["proyector", "portatil"])("si ninguno coincide con «%s» lo dice y no enseña ningún equipo; las tildes cuentan (criterio 5)", async (texto) => {
+      await abrir([MONITOR_03, PORTATIL_07]);
+      buscar(texto);
+      const vacia = await screen.findByText("Ningún equipo coincide con la búsqueda.");
+      expect(vacia.getAttribute("data-operacion")).toBe("prestamos.listarEquipos");
+      expect(screen.queryByRole("grid", { name: "Equipos" })).toBeNull();
+    });
+
+    it("sin equipos dados de alta sigue diciendo que todavía no hay equipos (criterio 6)", async () => {
+      await abrir([]);
+      buscar("monitor");
+      expect(await screen.findByText("Todavía no hay equipos.")).toBeTruthy();
+      expect(screen.queryByText("Ningún equipo coincide con la búsqueda.")).toBeNull();
+    });
+  });
+
   it("la ve cualquier persona con la sesión iniciada", () => {
     const pantalla = pantallas.find((p) => p.id === "prestamos-equipos");
     expect(pantalla).toBeDefined();
