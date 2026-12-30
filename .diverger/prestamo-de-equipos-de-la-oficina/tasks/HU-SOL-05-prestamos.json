@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "HU-SOL-05-prestamos",
   "title": "Préstamos: ver mis equipos y cuándo los devuelvo (HU-SOL-05)",
-  "status": "pending",
+  "status": "done",
   "story": "HU-SOL-05",
   "context": "prestamos",
   "modules": ["src/prestamos", "web/prestamos"],

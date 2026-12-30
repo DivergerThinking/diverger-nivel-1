@@ -378,6 +378,102 @@ describe("pantalla Equipos", () => {
     });
   });
 
+  describe("mis equipos (HU-SOL-05)", () => {
+    const LUIS = "luis.gomez@empresa.com";
+    const NINGUNO = "No tienes ningún equipo reservado ni prestado.";
+    const MONITOR_03 = { id: "eq-3", nombre: "Monitor 03", estado: "prestado", persona: LUIS, devolucion: "2099-11-20" };
+    const PORTATIL_07 = { id: "eq-7", nombre: "Portátil 07", estado: "disponible" };
+    const PORTATIL_09 = { id: "eq-9", nombre: "Portátil 09", estado: "prestado", persona: "ana.perez@empresa.com", devolucion: "2099-11-05" };
+
+    /** Abre la pantalla con esos equipos; cualquier otra ruta de la API responde el equipo cambiado. */
+    function abrir(equipos: unknown[], cambiado: unknown = {}) {
+      const fetch = vi.fn((ruta: string) => Promise.resolve(respuesta(ruta === "/api/equipos" ? equipos : cambiado)));
+      vi.stubGlobal("fetch", fetch);
+      render(<Equipos sesion={SESION} />);
+      return fetch;
+    }
+
+    /** Espera a que «Mis equipos» tenga justo esas filas (nombre, estado y devolución), en ese orden. */
+    async function esperarMisEquipos(esperada: [string, string, string][]) {
+      await waitFor(() => {
+        const filas = within(screen.getByRole("grid", { name: "Mis equipos" }))
+          .getAllByRole("rowheader")
+          .map((nombre) => {
+            const fila = nombre.closest<HTMLElement>('[role="row"]') ?? nombre;
+            return [nombre.textContent, ...within(fila).getAllByRole("gridcell").map((celda) => celda.textContent)];
+          });
+        expect(filas).toEqual(esperada);
+      });
+    }
+
+    it("enseña solo los suyos, de la devolución más próxima a la más lejana, y siguen en la lista completa (criterio 1)", async () => {
+      abrir([
+        MONITOR_03,
+        { id: "eq-8", nombre: "Portátil 08", estado: "reservado", persona: LUIS, devolucion: "2099-11-10" },
+        PORTATIL_09,
+        { id: "eq-2", nombre: "Proyector 02", estado: "disponible" },
+      ]);
+      await esperarMisEquipos([
+        ["Portátil 08", "reservado", "2099-11-10"],
+        ["Monitor 03", "prestado", "2099-11-20"],
+      ]);
+      const todos = screen.getByRole("grid", { name: "Equipos" });
+      expect(await within(todos).findByText("Portátil 08")).toBeTruthy();
+      expect(await within(todos).findByText("Monitor 03")).toBeTruthy();
+    });
+
+    it("enseña el prestado en el mostrador a su correo con otras mayúsculas (criterio 2)", async () => {
+      abrir([{ ...MONITOR_03, persona: "Luis.Gomez@empresa.com" }]);
+      await esperarMisEquipos([["Monitor 03", "prestado", "2099-11-20"]]);
+    });
+
+    it("con la misma devolución los ordena por nombre (criterio 3)", async () => {
+      abrir([{ ...MONITOR_03, id: "eq-7", nombre: "Portátil 07" }, MONITOR_03]);
+      await esperarMisEquipos([
+        ["Monitor 03", "prestado", "2099-11-20"],
+        ["Portátil 07", "prestado", "2099-11-20"],
+      ]);
+    });
+
+    it("al pedir el Portátil 07 aparece en su sitio, sin volver a leer la lista (criterio 4)", async () => {
+      const fetch = abrir([MONITOR_03, PORTATIL_07], { ...PORTATIL_07, estado: "reservado", persona: LUIS, devolucion: "2099-11-10" });
+      await esperarMisEquipos([["Monitor 03", "prestado", "2099-11-20"]]);
+      pedir("2099-11-10");
+      await esperarMisEquipos([
+        ["Portátil 07", "reservado", "2099-11-10"],
+        ["Monitor 03", "prestado", "2099-11-20"],
+      ]);
+      expect(fetch.mock.calls.map(([ruta]) => ruta)).toEqual(["/api/equipos", "/api/equipos/eq-7/solicitud"]);
+    });
+
+    it("al anular su única reserva se queda sin equipos y lo dice, sin volver a leer la lista (criterio 5)", async () => {
+      const fetch = abrir([{ ...PORTATIL_07, estado: "reservado", persona: LUIS, devolucion: "2099-11-20" }], PORTATIL_07);
+      await esperarMisEquipos([["Portátil 07", "reservado", "2099-11-20"]]);
+      expect(screen.queryByText(NINGUNO)).toBeNull();
+      fireEvent.submit(screen.getByRole("form", { name: "Anular mi reserva" }));
+      expect(await screen.findByText(NINGUNO)).toBeTruthy();
+      expect(screen.queryByRole("grid", { name: "Mis equipos" })).toBeNull();
+      expect(fetch.mock.calls.map(([ruta]) => ruta)).toEqual(["/api/equipos", "/api/equipos/eq-7/anulacion"]);
+    });
+
+    it("sin equipos a su nombre lo dice y el de Ana sigue en la lista completa (criterio 6)", async () => {
+      abrir([PORTATIL_09]);
+      expect(await screen.findByText(NINGUNO)).toBeTruthy();
+      expect(screen.queryByRole("grid", { name: "Mis equipos" })).toBeNull();
+      expect(await within(await screen.findByRole("grid", { name: "Equipos" })).findByText("Portátil 09")).toBeTruthy();
+    });
+
+    it("la búsqueda por nombre no la cambia", async () => {
+      abrir([MONITOR_03, PORTATIL_07]);
+      await esperarMisEquipos([["Monitor 03", "prestado", "2099-11-20"]]);
+      fireEvent.change(screen.getByLabelText("Buscar por nombre"), { target: { value: "portátil" } });
+      await waitFor(() => {
+        expect(within(screen.getByRole("grid", { name: "Equipos" })).queryByText("Monitor 03")).toBeNull();
+      });
+      await esperarMisEquipos([["Monitor 03", "prestado", "2099-11-20"]]);
+    });
+  });
+
   it("la ve cualquier persona con la sesión iniciada", () => {
     const pantalla = pantallas.find((p) => p.id === "prestamos-equipos");
     expect(pantalla).toBeDefined();
