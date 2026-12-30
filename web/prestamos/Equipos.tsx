@@ -19,7 +19,9 @@ interface Equipo {
  * extremos; filtra la pantalla, no la API, y no cambia lo que se puede pedir o anular. La persona elige un equipo disponible, escribe la fecha de devolución y lo pide con
  * POST /api/equipos/{id}/solicitud; el equipo queda reservado a su nombre en la lista. También elige una de sus reservas
  * (solo los equipos reservados a su correo, sin distinguir mayúsculas) y la anula con POST /api/equipos/{id}/anulacion;
- * el equipo queda disponible en la lista. Si la API falla, enseña su mensaje tal cual.
+ * el equipo queda disponible en la lista. Si la API falla, enseña su mensaje tal cual. Encima de la lista completa, «Mis
+ * equipos» enseña los reservados o prestados a su correo, sin distinguir mayúsculas, de la devolución más próxima a la más
+ * lejana y, con la misma fecha, por nombre; sale de los equipos ya leídos y la búsqueda no la cambia.
  */
 export function Equipos({ sesion }: { sesion: Sesion }) {
   const [equipos, setEquipos] = useState<Equipo[] | null>(null);
@@ -63,7 +65,12 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
   };
 
   const correo = sesion.persona.email.trim().toLowerCase();
-  const misReservas = (equipos ?? []).filter((e) => e.estado === "reservado" && (e.persona ?? "").trim().toLowerCase() === correo);
+  const aMiNombre = (equipos ?? []).filter((e) => e.estado !== "disponible" && (e.persona ?? "").trim().toLowerCase() === correo);
+  // Las fechas son AAAA-MM-DD: por orden de texto, la devolución más próxima va primero.
+  const misEquipos = [...aMiNombre].sort(
+    (a, b) => (a.devolucion ?? "").localeCompare(b.devolucion ?? "") || a.nombre.localeCompare(b.nombre, "es"),
+  );
+  const misReservas = aMiNombre.filter((e) => e.estado === "reservado");
   // Sin elegir, o si la elegida ya no es una de sus reservas, se anula la primera.
   const idReserva = misReservas.some((e) => e.id === reservaElegida) ? reservaElegida : (misReservas[0]?.id ?? null);
 
@@ -108,6 +115,20 @@ export function Equipos({ sesion }: { sesion: Sesion }) {
       {error && <Aviso tipo="error">{error}</Aviso>}
       {equipos && (
         <>
+          {/* Sin «operacion»: la marca de prestamos.listarEquipos la lleva solo la lista completa, para que sea única. */}
+          <section aria-labelledby="prestamos-mis-equipos">
+            <h3 id="prestamos-mis-equipos">Mis equipos</h3>
+            <Tabla
+              etiqueta="Mis equipos"
+              columnas={[
+                { id: "nombre", titulo: "Equipo" },
+                { id: "estado", titulo: "Estado" },
+                { id: "devolucion", titulo: "Devolución" },
+              ]}
+              filas={misEquipos.map((e) => ({ id: e.id, nombre: e.nombre, estado: e.estado, devolucion: e.devolucion ?? "" }))}
+              vacia="No tienes ningún equipo reservado ni prestado."
+            />
+          </section>
           <Campo etiqueta="Buscar por nombre" valor={busqueda} alCambiar={setBusqueda} />
           <Tabla
             etiqueta="Equipos"
