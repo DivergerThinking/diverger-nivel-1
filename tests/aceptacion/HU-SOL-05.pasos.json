@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "story": "HU-SOL-05",
+  "users": {},
+  "criteria": [
+    {
+      "criterion": 1,
+      "notExecutable": "La lista «Mis equipos», con solo los equipos propios y ordenada por la devolución, la prepara la pantalla con los equipos ya recibidos; la API no la devuelve",
+      "text": "b2bd94263b845795"
+    },
+    {
+      "criterion": 2,
+      "notExecutable": "Que el correo se compare sin distinguir mayúsculas al preparar «Mis equipos» solo se ve en la pantalla; la API no tiene esa lista",
+      "text": "f79eee93758b8715"
+    },
+    {
+      "criterion": 3,
+      "notExecutable": "El orden por nombre de «Mis equipos» con la misma fecha lo pone la pantalla, no la API",
+      "text": "6513817f8ee0c945"
+    },
+    {
+      "criterion": 4,
+      "notExecutable": "Que «Mis equipos» se actualice al pedir un equipo, sin volver a cargar, solo se ve en la pantalla",
+      "text": "b875ecf9214f68fe"
+    },
+    {
+      "criterion": 5,
+      "notExecutable": "Que «Mis equipos» se quede vacía al anular la reserva, sin volver a cargar, y su aviso solo se ven en la pantalla",
+      "text": "e06fbc81914b3c47"
+    },
+    {
+      "criterion": 6,
+      "notExecutable": "El aviso «No tienes ningún equipo reservado ni prestado.» lo muestra la pantalla, no la API",
+      "text": "b892b4e01424c5c1"
+    }
+  ]
+}
