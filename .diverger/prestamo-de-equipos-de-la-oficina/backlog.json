@@ -864,6 +864,7 @@
       "title": "Anular mi reserva",
       "status": "published",
       "sprint": "SP-01",
+      "assignee": "P-01",
       "priority": "must",
       "role": "empleado",
       "goal": "anular mi reserva de un equipo mientras IT no me lo haya entregado",
@@ -956,7 +957,9 @@
       "epic": "EP-02",
       "kind": "story",
       "title": "Buscar un equipo por su nombre",
-      "status": "approved",
+      "status": "published",
+      "sprint": "SP-02",
+      "assignee": "P-01",
       "priority": "should",
       "role": "empleado",
       "goal": "buscar un equipo en la lista escribiendo una parte de su nombre",
@@ -1026,7 +1029,9 @@
       "epic": "EP-02",
       "kind": "story",
       "title": "Ver mis equipos y cuándo los devuelvo",
-      "status": "draft",
+      "status": "published",
+      "sprint": "SP-02",
+      "assignee": "P-01",
       "priority": "should",
       "role": "empleado",
       "goal": "ver una lista solo con los equipos que tengo reservados o prestados a mi nombre, con su fecha de devolución",
@@ -1089,6 +1094,10 @@
         "HU-SOL-01": "«Mis equipos» sale de la lista de equipos que ya recibe la pantalla.",
         "HU-SOL-02": "Al pedir un equipo, tiene que aparecer en «Mis equipos».",
         "HU-SOL-03": "Al anular una reserva, tiene que desaparecer de «Mis equipos»."
+      },
+      "readiness": {
+        "state": "ready",
+        "pending": "supuestos sin confirmar: DoR-04, DoR-05, DoR-06, DoR-07, DoR-09"
       }
     }
   ],
@@ -1335,6 +1344,14 @@
       "start": "2026-12-28",
       "end": "2027-01-08",
       "capacityHours": 56
+    },
+    {
+      "id": "SP-02",
+      "name": "Sprint 2",
+      "goal": "Que cada empleado encuentre un equipo por su nombre y vea en una lista propia los que tiene y cuándo los devuelve.",
+      "start": "2027-01-11",
+      "end": "2027-01-22",
+      "capacityHours": 56
     }
   ],
   "assumptions": [
@@ -1361,7 +1378,7 @@
   "providers": {
     "github": {
       "key": "github:divergerthinking/diverger-nivel-1",
-      "applied": 355,
+      "applied": 383,
       "owner": "DivergerThinking",
       "repo": "diverger-nivel-1",
       "repositoryId": "R_kgDOVj7Qhg",
@@ -1566,6 +1583,27 @@
           "nodeId": "I_kwDOVj7Qhs8AAAABtOfDeg",
           "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1501",
           "assignee": null
+        },
+        "HU-SOL-04": {
+          "number": 1520,
+          "id": 7371722003,
+          "nodeId": "I_kwDOVj7Qhs8AAAABt2ONEw",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1520",
+          "assignee": null
+        },
+        "HU-SOL-05": {
+          "number": 1521,
+          "id": 7371722388,
+          "nodeId": "I_kwDOVj7Qhs8AAAABt2OOlA",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1521",
+          "assignee": null
+        },
+        "HU-SOL-05-prestamos": {
+          "number": 1522,
+          "id": 7381310545,
+          "nodeId": "I_kwDOVj7Qhs8AAAABt_XcUQ",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/issues/1522",
+          "assignee": null
         }
       },
       "milestones": {
@@ -1574,16 +1612,23 @@
           "id": 19887192,
           "title": "SP-01 Sprint 1",
           "url": "https://github.com/DivergerThinking/diverger-nivel-1/milestone/1"
+        },
+        "SP-02": {
+          "number": 2,
+          "id": 20013948,
+          "title": "SP-02 Sprint 2",
+          "url": "https://github.com/DivergerThinking/diverger-nivel-1/milestone/2"
         }
       },
-      "updatedAt": "2026-12-28T10:46:49Z",
+      "updatedAt": "2026-12-30T09:05:04Z",
       "project": {
         "id": "PVT_kwDOCIeNGM4BxOUj",
         "number": 30,
         "url": "https://github.com/orgs/DivergerThinking/projects/30",
         "title": "Nivel 1 · ejecución 68771e74",
         "iterations": {
-          "SP-01": "SP-01 Sprint 1"
+          "SP-01": "SP-01 Sprint 1",
+          "SP-02": "SP-02 Sprint 2"
         }
       }
     }

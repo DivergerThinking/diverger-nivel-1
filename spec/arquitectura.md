@@ -44,3 +44,5 @@ El golden path de la constitución: un servicio de Cloud Run con un módulo por 
 - [SUPUESTO] Anular no pide motivo ni avisa a IT.
 - [SUPUESTO] La búsqueda por nombre filtra mientras se escribe, sin botón. Los espacios al principio y al final de lo escrito no cuentan y las tildes sí: «portatil» no encuentra el «Portátil 07».
 - [SUPUESTO] La búsqueda solo reduce la lista de la pantalla «Equipos»: los desplegables para pedir y anular siguen con todas sus opciones, y «Mostrador de IT» e «Historial de un equipo» no la tienen.
+- [SUPUESTO] «Mis equipos» es una lista propia dentro de la pantalla «Equipos», encima de la lista completa, y la búsqueda por nombre no la reduce. Un préstamo vencido sale el primero, por su fecha, sin aviso especial.
+- [SUPUESTO] Si en el mostrador IT escribe en `persona` algo que no es el correo, ese préstamo no sale en «Mis equipos» de nadie, porque la API acepta cualquier texto.
